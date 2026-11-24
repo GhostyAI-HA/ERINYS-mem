@@ -55,7 +55,7 @@ Legend: ✅ strong / built-in · 🟡 partial or via extra work · ❌ not a goa
 | **Write-time LLM calls** | ❌ None for `save`/`batch_save`/`supersede` (deterministic). Distillation & Dream *do* call an LLM but are **opt-in, manual, default-local** | ✅ Uses an LLM to extract structured facts on write | ✅ Uses an LLM to build the temporal graph | ❌ for storage (LLM only at optional rerank) | ✅ Self-editing memory is LLM-driven | 🟡 You choose (raw store = none; summarizers = yes) | ❌ raw store; 🟡 if you add an LLM extractor |
 | **Privacy / data-leaves-machine** | ✅ Stays on your machine by default; retrieval never phones home. Off-machine only if *you* point Distill/Dream at a remote LLM (ERINYS warns) | 🟡 Self-host OSS keeps data local; managed sends it to their cloud | 🟡 Same: local with Graphiti, off-machine with Zep Cloud | ✅ Self-host; off-machine only at optional LLM rerank | 🟡 Self-host local; managed off-machine | 🟡 Depends entirely on which LLM/store you wire in | 🟡 Local store = local; managed store = off-machine |
 | **Memory governance** (provenance / verified-forget / lineage / contradiction) | ✅ First-class: spoof-proof `provenance` on every write, `erinys_forget` with a zero-residue membership proof across DB substrates, `erinys_lineage` ancestry walk, supersede chains + contradiction detection | 🟡 Has memory update/deletion & history APIs; not a cryptographic-style deletion proof | 🟡 Temporal graph gives strong *history/validity* modelling; deletion-proof not the framing | ❌ Retrieval-focused; governance not the goal | 🟡 Memory is editable/inspectable but no verified-forget proof | ❌ Store primitives; governance is your job | ❌ Not provided — you build it |
-| **Temporal-KG expressiveness** | 🟡 supersede chains + `valid_from/valid_until` + temporal boosts, but **temporal-inference is the weakest category (~76% R@5 on LoCoMo)**; not a full bi-temporal graph | 🟡 Fact-level history | ✅ **Strongest here** — Graphiti is a purpose-built bi-temporal knowledge graph | 🟡 Retrieval-time signals | 🟡 Agent-managed | 🟡 You model it | ❌ None by default |
+| **Temporal-KG expressiveness** | 🟡 supersede chains + `valid_from/valid_until` + temporal boosts, LoCoMo temporal ~95% R@5; not a full bi-temporal graph | 🟡 Fact-level history | ✅ **Strongest here** — Graphiti is a purpose-built bi-temporal knowledge graph | 🟡 Retrieval-time signals | 🟡 Agent-managed | 🟡 You model it | ❌ None by default |
 | **Adoption / ecosystem maturity** | ❌ **Weakest here** — alpha (`Development Status :: 3 - Alpha`), ~5 GitHub stars, single MCP + CLI surface, no SDK spread | ✅ Large following, multi-language SDKs, integrations, managed platform | ✅ Established project, docs, managed offering, integrations | 🟡 Niche OSS, benchmark-oriented | ✅ Well-known (ex-MemGPT), active community, framework + platform | ✅ Rides the large LangChain/LangGraph ecosystem | ✅ Vector-DB ecosystems (pgvector/Chroma/Pinecone/…) are huge and mature |
 
 Notes on the numbers:
@@ -122,9 +122,11 @@ out-express Graphiti on temporal graphs. It occupies a different point: the
   LangGraph ecosystem have far more integrations, docs, and community mileage.
 - **Temporal-KG expressiveness.** Zep/Graphiti's purpose-built bi-temporal
   knowledge graph is more expressive than ERINYS's supersede chains +
-  `valid_from/valid_until`. And temporal inference is ERINYS's *weakest*
-  retrieval category (~76% R@5 on LoCoMo — see
-  [LIMITATIONS.md](LIMITATIONS.md)).
+  `valid_from/valid_until`.
+- **Open-domain inference.** Questions that need an inference the conversation
+  never states are ERINYS's *weakest* retrieval category (~76% R@5 on LoCoMo —
+  see [LIMITATIONS.md](LIMITATIONS.md)). Earlier versions of this page called
+  this row "temporal inference"; that was a labelling error.
 - **End-to-end QA is unproven.** ERINYS reports recall, not answer accuracy. A
   QA harness is in progress; until it lands, treat recall as a ceiling.
 - **Scale is unbenchmarked.** Published latencies are on benchmark-sized corpora;

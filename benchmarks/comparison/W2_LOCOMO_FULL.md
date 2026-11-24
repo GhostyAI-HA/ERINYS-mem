@@ -8,7 +8,8 @@
 
 - 正本: `results/summary_mem0_locomo_full_20260819_131012.json` / `results/results_mem0_locomo_full_20260819_131012.jsonl`
 - `results/comparison.csv` に追記済み（ConvoMem full 行もbackfill済み）
-- カテゴリ別: adversarial 93.5 / open-domain 96.7 / single-hop 95.4 / temporal 94.7 / **temporal-inference 77.2**（最弱）
+- カテゴリ別: adversarial 93.5 / single-hop 96.7 / multi-hop 95.4 / temporal 94.7 / **open-domain 77.2**（最弱）
+  - 2026-11-25 訂正: 以前はカテゴリ名を取り違えていた（旧 open-domain→single-hop、旧 single-hop→multi-hop、旧 temporal-inference→open-domain）。数字は同じ。結果ファイルは旧名のまま
 - 実費: 本走 $1.10（+初回セグメント $0.08 + プローブ2本 $0.25 ≒ 総額 $1.43）。ガバナー $40/$48、警報発火なし
 - 参考（同一top_k=10・n=1982）: ERINYS 98.08 / BM25 94.70 / **Mem0 94.55** / naive RAG 58.27
 

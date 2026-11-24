@@ -137,30 +137,32 @@ The `enhanced_v2_boost` configuration was developed to maximize LoCoMo performan
 
 ## LoCoMo (N=1,982)
 
-**Dataset**: [LoCoMo](https://github.com/snap-research/locomo), `locomo10.json`. 10 multi-turn conversations, 1,982 retrieval questions across 5 categories including adversarial speaker-confusion and temporal inference.
+**Dataset**: [LoCoMo](https://github.com/snap-research/locomo), `locomo10.json`. 10 multi-turn conversations, 1,982 retrieval questions across 5 categories: multi-hop, temporal, open-domain (inference), single-hop and adversarial speaker-confusion.
 
-This is a harder benchmark than LongMemEval. LoCoMo's temporal-inference questions require connecting facts across sessions with implicit time reasoning — something pure embedding similarity struggles with.
+This is a harder benchmark than LongMemEval. LoCoMo's open-domain questions ask for an inference that no session states outright — something pure embedding similarity struggles with.
+
+> **Category names corrected on 2026-11-25.** Earlier versions of this page and of `locomo_bench.py` labelled LoCoMo category 1 "single-hop", category 3 "temporal-inference" and category 4 "open-domain". LoCoMo's own evaluation code defines 1 = multi-hop, 3 = open-domain, 4 = single-hop. The numbers are unchanged; only the labels moved. Result files written before that date still carry the old labels.
 
 | Category | Count | R@5 | R@10 | NDCG@5 |
 |:--|:--|:--|:--|:--|
-| open-domain | 841 | 96.3% | 98.8% | 0.887 |
+| single-hop | 841 | 96.3% | 98.8% | 0.887 |
 | temporal | 321 | 95.0% | 98.1% | 0.871 |
 | adversarial | 446 | 94.6% | 98.9% | 0.862 |
-| single-hop | 282 | 91.1% | 97.9% | 0.630 |
-| temporal-inference | 92 | 76.1% | 89.1% | 0.533 |
+| multi-hop | 282 | 91.1% | 97.9% | 0.630 |
+| open-domain | 92 | 76.1% | 89.1% | 0.533 |
 | **Overall** | **1,982** | **94.0%** | **98.1%** | **0.826** |
 
 ### What's strong
 
 **Adversarial (94.6% R@5)**: LoCoMo's adversarial questions are designed to confuse systems about *who said what*. ERINYS handles this well because the search engine indexes speaker-attributed chunks — the speaker identity is embedded in the text, not a metadata filter that can be bypassed.
 
-**Open-domain (96.3% R@5)**: General knowledge questions spread across conversations. The IDF-weighted bigram boost gives strong signal for domain-specific terms.
+**Single-hop (96.3% R@5)**: Questions answered by one session. The IDF-weighted bigram boost gives strong signal for domain-specific terms.
 
 ### What's weak (honesty section)
 
-**Temporal-inference (76.1% R@5)**: This is the hardest category. Questions like "What event happened two weeks before X?" require multi-hop temporal reasoning that pure retrieval cannot solve. Improving this likely requires either a temporal index or an LLM reasoning layer — which we deliberately exclude.
+**Open-domain (76.1% R@5)**: This is the hardest category. The questions ask for an inference about a speaker that the conversation never states in the question's words, so neither keywords nor embeddings point at the evidence. We previously mislabelled this row "temporal-inference" and blamed time reasoning; most of these questions contain no date. Two rule-based attempts measured on 2026-11-25 — a query-date reranker and a Personalized PageRank re-ranking — each moved 0 of the 92 questions at R@5.
 
-**Single-hop NDCG@5 (0.630)**: The correct session is found (91.1% R@5) but often not ranked first. The ranking signal is weaker when questions are simple factual lookups with minimal discriminative keywords.
+**Multi-hop NDCG@5 (0.630)**: One correct session is found (91.1% R@5) but the evidence is spread over several sessions, and they are rarely all ranked at the top. R@k here counts a hit when any one evidence session is retrieved.
 
 ---
 
@@ -213,7 +215,7 @@ Six components. All deterministic. All running in-process on SQLite.
 
 The key insight: **LLM reranking solves a problem that good hybrid scoring already solves.** When FTS5 catches exact keyword matches and semantic search catches paraphrases, the remaining failure cases are overwhelmingly temporal (wrong time period) or structural (wrong speaker). Both are solvable with algorithmic boosts — you don't need an LLM to read the candidates and reason about them.
 
-The cost of this approach: temporal-inference questions (LoCoMo: 76.1%) remain hard. An LLM reranker would likely push this above 90%. We choose not to, because the design goal is zero external dependencies.
+The cost of this approach: open-domain inference questions (LoCoMo: 76.1%) remain hard. An LLM reranker would likely push this above 90%. We choose not to, because the design goal is zero external dependencies.
 
 ---
 

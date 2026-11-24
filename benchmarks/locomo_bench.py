@@ -45,13 +45,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from enhanced_search import enhanced_hybrid_search_v2
 
 
-# LoCoMo category mapping (1-indexed integer → name)
+# LoCoMo category mapping (1-indexed integer → name), as in LoCoMo's own
+# task_eval/evaluation.py. Until 2026-11-25 this file labelled 1 "single-hop",
+# 3 "temporal-inference" and 4 "open-domain"; result files written before that
+# date carry the old labels (see LEGACY_CATEGORY_LABELS).
 CATEGORIES = {
-    1: "single-hop",
+    1: "multi-hop",
     2: "temporal",
-    3: "temporal-inference",
-    4: "open-domain",
+    3: "open-domain",
+    4: "single-hop",
     5: "adversarial",
+}
+LEGACY_CATEGORY_LABELS = {
+    "single-hop": "multi-hop",
+    "temporal-inference": "open-domain",
+    "open-domain": "single-hop",
 }
 
 

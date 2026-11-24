@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed — LoCoMo category labels
+
+- `benchmarks/locomo_bench.py` labelled LoCoMo category 1 "single-hop", 3
+  "temporal-inference" and 4 "open-domain". LoCoMo's own evaluation code
+  defines 1 = multi-hop, 3 = open-domain, 4 = single-hop. Labels are corrected;
+  no number changes. Result files written before 2026-11-25 keep the old labels.
+- Docs no longer claim temporal inference is the weakest category. The ~76% R@5
+  row is open-domain inference; LoCoMo's temporal category is ~95% R@5.
+
 ## [0.7.0] — 2026-11-25
 
 ### Added — experience ledger (use → outcome → earned tier)

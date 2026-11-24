@@ -57,12 +57,24 @@ depends on the downstream LLM's reasoning over what was retrieved.
 - See [benchmarks/BENCHMARKS.md](../benchmarks/BENCHMARKS.md) for exact
   conditions (top-k, embedding model, hardware, with/without adaptive boosting).
 
-## Temporal inference is the weakest retrieval category
+## Open-domain inference is the weakest retrieval category
 
-On LoCoMo, temporal-inference questions ("what happened *before* X?", ordering
-across sessions) score materially lower than other categories (~76% R@5 vs 94%
-overall). Relative-date parsing and `valid_from/valid_until` filtering help, but
-multi-hop temporal ordering is still a known gap. A temporal reranker is planned.
+On LoCoMo, open-domain questions — ones that ask for an inference the
+conversation never states outright — score materially lower than other
+categories (~76% R@5 vs 94% overall).
+
+**Correction (2026-11-25).** This section used to say *temporal inference* was
+the weakest category and that a temporal reranker was planned. That was a
+labelling error in our benchmark script: the ~76% row is LoCoMo category 3,
+which LoCoMo defines as open-domain, not a time category. Most of those
+questions contain no date. LoCoMo's actual temporal category (2) scores ~95%
+R@5. The numbers did not change; the diagnosis did.
+
+Two rule-based ideas were then measured on the full 1,982 questions and neither
+moved this row (0 of 92 at R@5): reranking by dates found in the query, and a
+Personalized PageRank re-ranking over shared entities. Closing this gap likely
+needs reasoning over retrieved text, which ERINYS's retrieval path deliberately
+does not do.
 
 ## Abstention: "related but not the answer"
 
