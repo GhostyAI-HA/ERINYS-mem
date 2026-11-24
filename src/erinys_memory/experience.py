@@ -67,6 +67,8 @@ SELECT observation_id,
        SUM(CASE WHEN outcome_at IS NULL THEN 1 ELSE 0 END) AS pending,
        SUM(CASE WHEN outcome_status = 'POSITIVE' AND {_CREDITED} THEN 1 ELSE 0 END) AS wins,
        SUM(CASE WHEN outcome_status = 'NEGATIVE' AND {_CREDITED} THEN 1 ELSE 0 END) AS losses,
+       SUM(CASE WHEN outcome_status = 'POSITIVE' THEN 1 ELSE 0 END) AS seen_positive,
+       SUM(CASE WHEN outcome_status = 'NEGATIVE' THEN 1 ELSE 0 END) AS seen_negative,
        MAX(used_at) AS last_used_at
 FROM memory_uses
 """
@@ -245,6 +247,9 @@ def _stat_record(row: sqlite3.Row) -> dict[str, Any]:
         "pending": int(row["pending"] or 0),
         "wins": wins,
         "losses": losses,
+        # 手柄の有無を問わない生の件数。tier と score には入れない
+        "seen_positive": int(row["seen_positive"] or 0),
+        "seen_negative": int(row["seen_negative"] or 0),
         "score": round(wilson_lower_bound(wins, losses), 4),
         "tier": experience_tier(wins, losses),
         "last_used_at": row["last_used_at"],

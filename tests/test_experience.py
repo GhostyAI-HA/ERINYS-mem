@@ -217,3 +217,14 @@ def test_deleting_a_memory_removes_its_ledger_rows(db):
     db.execute("DELETE FROM observations WHERE id = ?", [obs])
     db.commit()
     assert db.execute("SELECT COUNT(*) FROM memory_uses").fetchone()[0] == 0
+
+
+def test_uncredited_outcomes_are_counted_but_earn_nothing(db):
+    """手柄なしの成果は生の件数にだけ出る。tier と score は動かない。"""
+    obs_id = add_obs(db, "seen but not credited")
+    for index, status in enumerate(["POSITIVE", "POSITIVE", "POSITIVE", "NEGATIVE"]):
+        record_uses(db, [obs_id], f"raw-{index}", "declared")
+        record_outcome(db, f"raw-{index}", status, verified_by=["next human turn"])
+    stat = experience_stats(db, [obs_id])[obs_id]
+    assert (stat["seen_positive"], stat["seen_negative"]) == (3, 1)
+    assert (stat["wins"], stat["losses"], stat["tier"]) == (0, 0, "untested")
