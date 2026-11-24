@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-11-25
+
+### Added — experience ledger (use → outcome → earned tier)
+
+Memory was reinforced by being accessed, which says nothing about whether it
+helped. This release adds a ledger that ties declared uses to verified outcomes.
+
+- `erinys_use`: declare which memories a task's decision relied on.
+- `erinys_outcome`: record the task's verified outcome against those uses.
+- `erinys_experience`: report uses, credited wins / losses, a Wilson lower-bound
+  score and a derived tier (`proven` / `tested` / `disputed` / `untested`).
+- CLI: `erinys use`, `erinys outcome`, `erinys experience`.
+- Credit is fail-closed: use must be declared before the outcome, a task has one
+  outcome, and a memory is credited only with an explicit attribution >= 0.7 and
+  a named verifier. Tiers are derived on read and never stored.
+- `ERINYS_EXPERIENCE_BOOST=1` (default off) lets that record move search ranking
+  and adds an `experience` field to affected results.
+- New table `memory_uses`, created if missing on startup. No existing table is
+  altered and `schema_version` is not bumped, so databases whose version numbers
+  mean something else still get the table.
+
+### Changed
+
+- `erinys_prune` no longer removes a memory that has at least one credited win.
+- `erinys_forget` adds `memory_uses` to its residue check.
+
+### Not claimed
+
+- No measured effect on task success yet, and the caller's declarations are not
+  independently verified. See docs/LIMITATIONS.md.
+
 ## [0.6.2] — 2026-11-02
 
 ### Fixed — vector health in local CLI commands

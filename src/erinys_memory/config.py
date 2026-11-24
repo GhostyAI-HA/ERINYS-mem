@@ -68,6 +68,8 @@ class ErinysConfig:
         os.environ.get("ERINYS_DISTILL_TIMEOUT", "20"), 20
     ))
     distill_use_llm: bool = os.environ.get("ERINYS_DISTILL_USE_LLM", "1") != "0"
+    # 実績 (experience ledger) で検索順位を動かす。既定は切。台帳への記録は常に有効。
+    experience_boost_enabled: bool = os.environ.get("ERINYS_EXPERIENCE_BOOST", "0") == "1"
 
     def __post_init__(self) -> None:
         if self.distill_timeout <= 0:

@@ -35,6 +35,11 @@ CREATE TABLE collisions (
     source_b INTEGER REFERENCES observations(id) ON DELETE CASCADE,
     insight TEXT
 );
+CREATE TABLE memory_uses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    observation_id INTEGER REFERENCES observations(id) ON DELETE CASCADE,
+    task_key TEXT
+);
 CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT,
     target_type TEXT, target_id INTEGER, detail TEXT, created_at TEXT DEFAULT (datetime('now')));
 CREATE TRIGGER fts_del AFTER DELETE ON observations BEGIN

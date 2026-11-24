@@ -43,7 +43,7 @@ LOCAL_COMMANDS = {"stats", "health", "undistilled", "doctor"}
 READONLY_COMMANDS = {"search", "recall", "context"}
 WRITE_COMMANDS = {
     "save", "summary", "distill", "dream", "prune",
-    "backfill", "backfill-rollback",
+    "backfill", "backfill-rollback", "use", "outcome",
 }
 SANDBOX_DB_WRITE_REQUIRED = "SANDBOX_DB_WRITE_REQUIRED"
 DB_WRITE_UNAVAILABLE = "DB_WRITE_UNAVAILABLE"
@@ -70,6 +70,9 @@ ValidCommand: TypeAlias = Literal[
     "doctor",
     "backfill",
     "backfill-rollback",
+    "use",
+    "outcome",
+    "experience",
 ]
 ValidType: TypeAlias = Literal[
     "manual",
@@ -119,6 +122,13 @@ class CliArgs(BaseModel):
     allow_historical_retention: bool = False
     allow_global: bool = False
     run_id: str | None = None
+    observation_ids: list[int] | None = None
+    task_key: str | None = None
+    usage: str | None = None
+    status: str | None = None
+    verified_by: list[str] | None = None
+    credit: list[str] | None = None
+    tier: str | None = None
 
     @model_validator(mode="after")
     def validate_command_payload(self) -> "CliArgs":
@@ -200,7 +210,33 @@ def build_parser() -> argparse.ArgumentParser:
     add_backfill_rollback_parser(subparsers)
     add_health_parser(subparsers)
     add_doctor_parser(subparsers)
+    add_experience_parsers(subparsers)
     return parser
+
+
+def add_experience_parsers(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    use = subparsers.add_parser("use", help="declare memories a task's decision relied on")
+    use.add_argument("--ids", dest="observation_ids", type=int, nargs="+", required=True)
+    use.add_argument("--task", dest="task_key", required=True)
+    use.add_argument("--usage", required=True)
+    use.add_argument("--session-id", default=None)
+    add_json_flag(use)
+    outcome = subparsers.add_parser("outcome", help="record a task's verified outcome")
+    outcome.add_argument("--task", dest="task_key", required=True)
+    outcome.add_argument("--status", required=True, type=str.upper,
+                         choices=["POSITIVE", "NEGATIVE", "MIXED", "UNKNOWN"])
+    outcome.add_argument("--verified-by", nargs="*", default=None)
+    outcome.add_argument("--credit", nargs="*", default=None, metavar="ID=CONFIDENCE",
+                         help="memories that caused the outcome, e.g. 42=0.9")
+    add_json_flag(outcome)
+    report = subparsers.add_parser("experience", help="report what memory has earned")
+    report.add_argument("--tier", choices=["proven", "tested", "disputed", "untested"], default=None)
+    report.add_argument("--task", dest="task_key", default=None)
+    report.add_argument("--project", default=None)
+    report.add_argument("--limit", type=int, default=50)
+    add_json_flag(report)
 
 
 def add_json_flag(parser: argparse.ArgumentParser) -> None:
@@ -882,6 +918,39 @@ def run_prune(args: CliArgs, server: object | None) -> dict[str, object]:
     return call_tool(server, "erinys_prune", threshold=args.threshold, dry_run=args.dry_run)
 
 
+def parse_credits(raw: list[str] | None) -> dict[str, float] | None:
+    if raw is None:
+        return None
+    credits: dict[str, float] = {}
+    for item in raw:
+        obs_id, separator, confidence = item.partition("=")
+        if not separator:
+            raise ValueError(f"--credit expects ID=CONFIDENCE, got: {item}")
+        credits[str(int(obs_id))] = float(confidence)
+    return credits
+
+
+def run_use(args: CliArgs, server: object | None) -> dict[str, object]:
+    return call_tool(
+        server, "erinys_use", observation_ids=args.observation_ids,
+        task_key=args.task_key, usage=args.usage, session_id=args.session_id,
+    )
+
+
+def run_outcome(args: CliArgs, server: object | None) -> dict[str, object]:
+    return call_tool(
+        server, "erinys_outcome", task_key=args.task_key, status=args.status,
+        verified_by=args.verified_by, attributions=parse_credits(args.credit),
+    )
+
+
+def run_experience(args: CliArgs, server: object | None) -> dict[str, object]:
+    return call_tool(
+        server, "erinys_experience", tier=args.tier, project=args.project,
+        task_key=args.task_key, limit=args.limit,
+    )
+
+
 def _backfill_lines(path: str) -> list[str]:
     text = (
         sys.stdin.read()
@@ -1157,6 +1226,9 @@ HANDLERS: dict[ValidCommand, Callable[[CliArgs, object | None], dict[str, object
     "backfill-rollback": run_backfill_rollback,
     "health": run_health,
     "doctor": run_doctor,
+    "use": run_use,
+    "outcome": run_outcome,
+    "experience": run_experience,
 }
 
 

@@ -1,6 +1,6 @@
 # MCP Tool Surface
 
-The `erinys-memory` MCP server (`erinys_memory.server`) exposes 29 tools, all
+The `erinys-memory` MCP server (`erinys_memory.server`) exposes 32 tools, all
 prefixed `erinys_`. They fall into three tiers by stability and by what they
 depend on:
 
@@ -49,7 +49,7 @@ FTS5 + sqlite-vec + RRF pipeline in ~7–10 ms with no model inference.
 | `erinys_session_end` | Close a session, optionally attaching a summary. |
 | `erinys_session_summary` | Save a comprehensive end-of-session summary as an observation. |
 
-## Governance — the trust layer (8 tools)
+## Governance — the trust layer (11 tools)
 
 Local, zero LLM calls. These make memory auditable and correctable over time:
 where a fact came from, what it superseded, what contradicts it, what was true
@@ -64,7 +64,33 @@ at a given moment, and proof that a deletion actually happened.
 | `erinys_delete` | Delete a single observation, cascading dependent rows via FK rules. |
 | `erinys_forget` | Verified forgetting: delete an observation and its derived closure in one transaction, then prove zero residue with a membership test across every in-database substrate. Defaults to `dry_run`. See LIMITATIONS.md for external-substrate caveats. |
 | `erinys_backfill` | Plan or apply a bounded, timestamp-aware historical import. Apply requires a server feature flag and an exact reviewed plan digest. |
-| `erinys_prune` | Remove decayed observations below a strength threshold. Defaults to `dry_run`. |
+| `erinys_prune` | Remove decayed observations below a strength threshold. Defaults to `dry_run`. Memories with a credited win are protected. |
+| `erinys_use` | Declare which memories a task's decision relied on, before the outcome is known. Being returned by a search is not use. |
+| `erinys_outcome` | Record a task's verified outcome (POSITIVE / NEGATIVE / MIXED / UNKNOWN) against its declared uses. One outcome per task; uses close afterwards. |
+| `erinys_experience` | Report what each memory has earned: uses, credited wins and losses, a Wilson lower-bound score, and a derived tier (`proven` / `tested` / `disputed` / `untested`). |
+
+### Experience ledger contract
+
+The ledger answers one question: *which memories, once used, led to verified
+results?* Retrieval counts say nothing about that, so they are not used.
+
+1. `erinys_use(observation_ids, task_key, usage)` while deciding.
+2. `erinys_outcome(task_key, status, verified_by, attributions)` once the result
+   has been checked. `attributions` maps observation id to a confidence in 0..1.
+3. `erinys_experience(tier="proven")` to read back what has earned trust.
+
+Credit is fail-closed. A memory earns a win or a loss only when it was declared
+before the outcome, is explicitly listed in `attributions` with confidence
+>= 0.7, and `verified_by` names at least one checker. Anything else is recorded
+but earns nothing. Tiers are derived from the ledger on every call and never
+stored: `proven` = 3+ credited wins and no losses, `disputed` = 2+ credited
+losses outnumbering wins.
+
+Set `ERINYS_EXPERIENCE_BOOST=1` to let credited outcomes move search ranking
+(up to +25% for a strong record, down for a losing one) and to attach an
+`experience` field to those results. It is off by default, so ranking and
+response shape are unchanged unless you opt in. See
+[LIMITATIONS.md](./LIMITATIONS.md) for what the ledger does not prove.
 
 ### Backfill contract
 
@@ -101,4 +127,4 @@ may be replaced by `[BLOCKED_BY_ERINYS_SENTRY]`. See
 
 ---
 
-**Tier counts:** Basic 17 · Governance 8 · Experimental 4 · **Total 29.**
+**Tier counts:** Basic 17 · Governance 11 · Experimental 4 · **Total 32.**

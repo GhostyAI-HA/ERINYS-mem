@@ -200,3 +200,19 @@ class TestCollisionMetadataRoundTrip:
                 "VALUES (?, ?, ?, ?)",
                 (1, 2, "bad json", "not valid json{{{"),
             )
+
+
+class TestExperienceSchemaEnsure:
+    """memory_uses は版番号に頼らず、無ければ作る。"""
+
+    def test_ensure_creates_ledger_regardless_of_version(self):
+        from erinys_memory.db import ensure_experience_schema
+
+        db = _create_v1_db()
+        _migrate(db)
+        db.execute("INSERT OR IGNORE INTO schema_version(version) VALUES (9)")
+        ensure_experience_schema(db)
+        ensure_experience_schema(db)
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "memory_uses" in tables
+        assert db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 9

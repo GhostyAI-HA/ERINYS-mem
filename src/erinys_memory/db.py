@@ -244,6 +244,7 @@ def init_db(config: ErinysConfig | None = None) -> sqlite3.Connection:
         db.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     else:
         _migrate(db)
+    ensure_experience_schema(db)
     validate_db_metadata(db, config)
     reconcile_vec_observations(db)
     db.commit()
@@ -281,6 +282,17 @@ def _migrate_v2(db: sqlite3.Connection) -> None:
 
 def _migrate_v3(db: sqlite3.Connection) -> None:
     db.executescript(_V3_MIGRATION_SQL)
+
+
+def ensure_experience_schema(db: sqlite3.Connection) -> None:
+    """Experience ledger の表を、無ければ作る。追加だけで既存の表には触れない。
+
+    schema_version の番号に頼らない。版番号の意味が違う DB (派生系統) でも、
+    表の有無だけで正しく動く。
+    """
+    from .experience import MEMORY_USES_DDL
+
+    db.executescript(MEMORY_USES_DDL)
 
 
 _V3_MIGRATION_SQL = """

@@ -49,6 +49,14 @@ from .db import (
 from .decay import current_strength
 from .distill import distill_observation
 from .embedding import EmbeddingEngine, serialize_f32
+from .experience import (
+    apply_experience_boost,
+    experience_stats,
+    has_credited_win,
+    record_outcome,
+    record_uses,
+    task_ledger,
+)
 from .graph import GraphEngine, VALID_RELATIONS, create_edge, traverse
 from .policy import admit_memory, policy_is_active, retrieve_policy
 from .search import rrf_hybrid_search, focus_query_for_embedding, assess_answerability
@@ -1068,6 +1076,7 @@ def _membership_test(obs_ids: list[int]) -> dict[str, int]:
                   f"OR target_id IN ({placeholders})", obs_ids + obs_ids),
         "collisions": (f"SELECT COUNT(*) FROM collisions WHERE source_a IN ({placeholders}) "
                        f"OR source_b IN ({placeholders})", obs_ids + obs_ids),
+        "memory_uses": (f"SELECT COUNT(*) FROM memory_uses WHERE observation_id IN ({placeholders})", obs_ids),
     }
     result: dict[str, int] = {}
     for name, (sql, params) in pairs.items():
@@ -1210,6 +1219,10 @@ def erinys_search(
                 allowed_scopes=eff_scopes,
             )
         _record_claim_shadow(query, project, results, intended_use)
+        if _CONFIG.experience_boost_enabled and results:
+            results = apply_experience_boost(
+                results, experience_stats(_db(), [int(row["id"]) for row in results]),
+            )
         results = screen_observations(results, intended_use)
         _audit("search", "observation", None, {
             "query": query, "count": len(results), "project": project,
@@ -1484,7 +1497,7 @@ def _prune_assessment(
     strength = _prune_strength(record)
     if strength >= threshold:
         return None
-    protected = _retention_protected(record)
+    protected = _retention_protected(record) or has_credited_win(_db(), int(record["id"]))
     return {
         **record, "effective_strength": strength,
         "retention_protected": protected, "would_prune": not protected,
@@ -1616,6 +1629,106 @@ def erinys_reinforce(
         )
         _audit("reinforce", "observation", observation_id, {"access_count": updated["access_count"]})
         return {"observation": updated}
+
+    return _envelope(action)
+
+
+@mcp.tool
+def erinys_use(
+    observation_ids: list[int],
+    task_key: str,
+    usage: str,
+    session_id: str | None = None,
+) -> dict:
+    """Declare which memories a task's decision relied on (experience ledger).
+
+    Call this when a memory actually shapes a decision, before the outcome is
+    known. Being returned by a search does not count as use. Uses are closed
+    once the task has an outcome, so credit cannot be claimed after the fact.
+    """
+
+    def action() -> dict[str, Any]:
+        result = record_uses(_db(), observation_ids, task_key, usage, session_id, _now())
+        _audit("use", "task", None, {
+            "task_key": result["task_key"], "recorded": result["recorded"],
+        })
+        return result
+
+    return _envelope(action)
+
+
+@mcp.tool
+def erinys_outcome(
+    task_key: str,
+    status: str,
+    verified_by: list[str] | None = None,
+    attributions: dict[str, float] | None = None,
+) -> dict:
+    """Record a task's verified outcome against its declared memory uses.
+
+    status: POSITIVE / NEGATIVE / MIXED / UNKNOWN. One outcome per task.
+    verified_by: what checked the outcome (test run, verifier receipt, ...).
+    attributions: {observation_id: confidence 0..1} for memories that caused
+    the outcome. Fail-closed: a memory is credited only with an explicit
+    attribution >= 0.7 AND a non-empty verified_by. Unlisted memories stay
+    UNRESOLVED and earn nothing.
+    """
+
+    def action() -> dict[str, Any]:
+        result = record_outcome(_db(), task_key, status, verified_by, attributions, _now())
+        _audit("outcome", "task", None, {
+            "task_key": result["task_key"], "outcome_status": result["outcome_status"],
+            "credited": result["credited"], "verified": result["verified"],
+        })
+        return result
+
+    return _envelope(action)
+
+
+def _experience_entries(
+    tier: str | None, project: str | None, limit: int,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    stats = experience_stats(_db())
+    summary: dict[str, int] = {}
+    entries: list[dict[str, Any]] = []
+    for obs_id, stat in stats.items():
+        summary[stat["tier"]] = summary.get(stat["tier"], 0) + 1
+        if tier is not None and stat["tier"] != tier:
+            continue
+        record = _fetch_observation(obs_id)
+        if project is not None and record.get("project") != project:
+            continue
+        entries.append({
+            "id": obs_id, "title": record["title"], "type": record["type"],
+            "project": record.get("project"), "valid_until": record.get("valid_until"),
+            **stat,
+        })
+    entries.sort(key=lambda item: (item["score"], item["wins"], item["uses"]), reverse=True)
+    return entries[:limit], summary
+
+
+@mcp.tool
+def erinys_experience(
+    tier: str | None = None,
+    project: str | None = None,
+    task_key: str | None = None,
+    limit: int = 50,
+) -> dict:
+    """Report what memory has earned from verified outcomes (experience layer).
+
+    tier filter: proven (>=3 credited wins, 0 losses) / tested / disputed
+    (>=2 credited losses outnumbering wins) / untested (declared uses only).
+    Tiers are derived from the ledger on every call, never stored.
+    task_key: return that task's raw ledger rows instead.
+    """
+
+    def action() -> dict[str, Any]:
+        if task_key is not None:
+            return {"task_key": task_key, "ledger": task_ledger(_db(), task_key)}
+        if tier is not None and tier not in {"proven", "tested", "disputed", "untested"}:
+            raise ValueError(f"invalid tier: {tier}")
+        entries, summary = _experience_entries(tier, project, max(1, int(limit)))
+        return {"tier": tier, "project": project, "summary": summary, "memories": entries}
 
     return _envelope(action)
 

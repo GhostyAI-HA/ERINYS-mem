@@ -298,6 +298,35 @@ CREATE INDEX idx_backfill_run_observations_observation
   ON backfill_run_observations(observation_id);
 
 -- ────────────────────────────────────────
+-- Experience ledger: declared uses and verified outcomes
+-- Existing DBs get this table from db.ensure_experience_schema (no version bump).
+-- ────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS memory_uses (
+  id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+  observation_id         INTEGER NOT NULL
+                         REFERENCES observations(id) ON DELETE CASCADE,
+  task_key               TEXT NOT NULL CHECK(length(task_key) > 0),
+  usage                  TEXT NOT NULL CHECK(length(usage) > 0),
+  session_id             TEXT,
+  used_at                DATETIME NOT NULL,
+  outcome_status         TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK(outcome_status IN (
+                           'POSITIVE','NEGATIVE','MIXED','UNKNOWN'
+                         )),
+  attribution_status     TEXT NOT NULL DEFAULT 'UNRESOLVED' CHECK(attribution_status IN (
+                           'ACCEPTED','REJECTED','UNRESOLVED'
+                         )),
+  attribution_confidence REAL CHECK(
+                           attribution_confidence IS NULL
+                           OR (attribution_confidence >= 0.0 AND attribution_confidence <= 1.0)
+                         ),
+  verified_by            TEXT CHECK(verified_by IS NULL OR json_valid(verified_by)),
+  outcome_at             DATETIME,
+  UNIQUE(observation_id, task_key)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_uses_task ON memory_uses(task_key);
+CREATE INDEX IF NOT EXISTS idx_memory_uses_observation ON memory_uses(observation_id);
+
+-- ────────────────────────────────────────
 -- Schema version tracking
 -- ────────────────────────────────────────
 CREATE TABLE schema_version (

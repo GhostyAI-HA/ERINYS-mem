@@ -92,6 +92,23 @@ substrate: `observations`, `vec_observations`, FTS, `edges`, `collisions`.
 If you need a hard deletion guarantee for compliance, scope it to the ERINYS DB
 and treat external copies (backups, exports) with your own retention policy.
 
+## Experience ledger: declared, not proven, causality
+
+`erinys_use` / `erinys_outcome` record what the calling agent *declares*. ERINYS
+enforces order (use before outcome), single outcomes, explicit attribution, a
+confidence floor and a named verifier. It does **not** check that the verifier
+really ran, or that the memory truly caused the result. A dishonest or careless
+caller can still write a clean-looking record, so treat `proven` as "earned
+under this caller's reporting discipline", not as ground truth.
+
+- **No effect measured yet.** We have not shown that ranking by this record
+  improves task success. `ERINYS_EXPERIENCE_BOOST` is off by default for that
+  reason, and the benchmark numbers on this page are unaffected by it.
+- **Selection bias.** Memories that are retrieved more get more chances to earn
+  wins. The Wilson lower bound damps small samples but does not remove this.
+- **No skill synthesis.** `proven` marks an existing memory; nothing is yet
+  rewritten into a reusable procedure.
+
 ## CJK / Japanese
 
 FTS5's `porter` tokenizer does not segment CJK text well. ERINYS compensates by

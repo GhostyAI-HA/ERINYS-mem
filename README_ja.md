@@ -221,12 +221,12 @@ erinys distill 123 --level meta --json
 - 使い方エラーもJSONで返る（`error.code: "USAGE"`、exit code 2）。
 - モジュール形式: `python -m erinys_memory.cli <command>`。
 
-## MCPツール一覧（29ツール）
+## MCPツール一覧（32ツール）
 
 | 階層 | 数 | 内容 | LLM |
 |:--|:--|:--|:--|
 | **Basic** | 17 | save / search / recall / セッション管理 — 安定コア | ❌ なし |
-| **Governance** | 8 | 来歴、supersede、timeline、backfill、矛盾検出、検証可能な忘却 | ❌ なし |
+| **Governance** | 11 | 来歴、supersede、timeline、backfill、矛盾検出、検証可能な忘却、経験の台帳（使用 → 成果 → 実績） | ❌ なし |
 | **Experimental** | 4 | distill、dream、collide、eval — 研究的機能 | ⚠️ distill / dream / collide はLLMを呼ぶ |
 
 全ツールが同じ `{ok, data, error}` エンベロープを返す。ツール別の完全なリファレンス → [docs/TOOLS.md](docs/TOOLS.md)
@@ -238,6 +238,7 @@ erinys distill 123 --level meta --json
 | `ERINYS_DB_PATH` | `~/.erinys/memory.db` | SQLiteデータベースのパス |
 | `ERINYS_EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | fastembed埋め込みモデル |
 | `ERINYS_AUTO_DISTILL` | `1` | 保存時の自動蒸留（`0`で無効化） |
+| `ERINYS_EXPERIENCE_BOOST` | `0` | 経験の台帳で実績が付いた記憶の検索順位を動かす（`1`で有効化） |
 | `ERINYS_DISTILL_MODEL` | `gemma4:e4b` | 蒸留に使うローカルOllamaモデル |
 | `ERINYS_DISTILL_ENDPOINT` | `http://localhost:11434/api/generate` | Ollama生成エンドポイント |
 | `ERINYS_BACKFILL_ENABLED` | `0` | 確認済みbackfill planのapplyを許可 |
@@ -250,7 +251,7 @@ erinys distill 123 --level meta --json
 
 ```
 ┌─────────────────────────────┐
-│       FastMCP Server        │  29ツール、統一 {ok, data, error} エンベロープ
+│       FastMCP Server        │  32ツール、統一 {ok, data, error} エンベロープ
 ├─────────────────────────────┤
 │ search.py     │ graph.py    │  RRFハイブリッド検索 │ 型付きエッジ
 │ decay.py      │ session.py  │  エビングハウス減衰  │ ライフサイクル

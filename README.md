@@ -225,12 +225,12 @@ erinys distill 123 --level meta --json
 - Usage errors also emit JSON (`error.code: "USAGE"`, exit code 2).
 - Module form: `python -m erinys_memory.cli <command>`.
 
-## MCP tool surface (29 tools)
+## MCP tool surface (32 tools)
 
 | Tier | Tools | What | LLM |
 |:--|:--|:--|:--|
 | **Basic** | 17 | save / search / recall / sessions — the stable core | ❌ none |
-| **Governance** | 8 | lineage, supersede, timeline, backfill, conflict check, verified forgetting | ❌ none |
+| **Governance** | 11 | lineage, supersede, timeline, backfill, conflict check, verified forgetting, experience ledger (use → outcome → earned tier) | ❌ none |
 | **Experimental** | 4 | distill, dream, collide, eval — research features | ⚠️ distill / dream / collide call an LLM |
 
 Every tool returns the same `{ok, data, error}` envelope. Full per-tool reference → [docs/TOOLS.md](docs/TOOLS.md)
@@ -242,6 +242,7 @@ Every tool returns the same `{ok, data, error}` envelope. Full per-tool referenc
 | `ERINYS_DB_PATH` | `~/.erinys/memory.db` | SQLite database path |
 | `ERINYS_EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | fastembed embedding model |
 | `ERINYS_AUTO_DISTILL` | `1` | Auto-distill on save (set `0` to disable) |
+| `ERINYS_EXPERIENCE_BOOST` | `0` | Let credited outcomes from the experience ledger move search ranking (set `1` to enable) |
 | `ERINYS_DISTILL_MODEL` | `gemma4:e4b` | Local Ollama model for distillation |
 | `ERINYS_DISTILL_ENDPOINT` | `http://localhost:11434/api/generate` | Ollama generate endpoint |
 | `ERINYS_BACKFILL_ENABLED` | `0` | Permit a reviewed backfill plan to be applied |
@@ -254,7 +255,7 @@ Every tool returns the same `{ok, data, error}` envelope. Full per-tool referenc
 
 ```
 ┌─────────────────────────────┐
-│       FastMCP Server        │  29 tools, uniform {ok, data, error} envelope
+│       FastMCP Server        │  32 tools, uniform {ok, data, error} envelope
 ├─────────────────────────────┤
 │ search.py     │ graph.py    │  RRF hybrid search │ typed edges
 │ decay.py      │ session.py  │  Ebbinghaus decay  │ lifecycle
