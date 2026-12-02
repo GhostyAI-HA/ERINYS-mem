@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
+from . import cjk_index
 from ._sqlite import sqlite3
 from .config import ErinysConfig
 from .embedding import EMBEDDING_MODEL, EmbeddingEngine, serialize_f32
@@ -245,6 +246,7 @@ def init_db(config: ErinysConfig | None = None) -> sqlite3.Connection:
     else:
         _migrate(db)
     ensure_experience_schema(db)
+    cjk_index.ensure(db)
     validate_db_metadata(db, config)
     reconcile_vec_observations(db)
     db.commit()

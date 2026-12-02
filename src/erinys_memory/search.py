@@ -7,14 +7,18 @@ bigram/proper-noun/temporal boosting を統合。
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
 from ._sqlite import sqlite3
 from typing import Any, Sequence
 
+from . import cjk_index
 from .decay import current_strength
 from .embedding import serialize_f32
+
+logger = logging.getLogger(__name__)
 
 
 # -- Query Complexity Classification (Growth Radar #110: SimpleMem-inspired) --
@@ -745,6 +749,98 @@ def _build_why_included(
     }
 
 
+# -- Japanese (kanji / katakana) substring candidates --
+#
+# The FTS5 table uses the unicode61 tokenizer, which treats a whole run of
+# kanji/katakana as one token, so a Japanese word inside a sentence never
+# matches. These helpers add substring matches as extra lexical candidates.
+# With the bigram index (``cjk_index``) they are an index lookup; without it,
+# a full scan with ``instr``. Both return the same ids in the same order.
+
+
+def _cjk_terms(query: str) -> list[str]:
+    """Kanji/katakana runs of 2+ chars in the query (particles split them), at most 6."""
+    return list(dict.fromkeys(re.findall(r"[\u3400-\u9fff\u30a0-\u30ff]{2,}", query)))[:6]
+
+
+def _cjk_project_filter(project: str | None) -> tuple[list[str], list[object]]:
+    """Same restriction as the FTS candidates: project only."""
+    safe = project.replace('"', "").strip() if project else ""
+    return (["o.project = ?"], [safe]) if safe else ([], [])
+
+
+def _fetch_cjk_ids(
+    db: sqlite3.Connection, query: str, project: str | None, limit: int,
+) -> list[int]:
+    """Substring candidates: title hit scores 2, content hit 1; score desc, then id desc."""
+    terms = _cjk_terms(query)
+    if not terms:
+        return []
+    if all(cjk_index.indexable(term) for term in terms):
+        try:
+            if cjk_index.installed(db):
+                return _indexed_cjk_ids(db, terms, project, limit)
+        except sqlite3.Error as exc:
+            logger.warning("CJK index query failed, falling back to scan: %s", exc)
+    return [identifier for identifier, _ in _scan_cjk_rows(db, terms, project, limit)]
+
+
+def _scan_cjk_rows(
+    db: sqlite3.Connection, terms: list[str], project: str | None, limit: int,
+    only_ids: list[int] | None = None,
+) -> list[tuple[int, int]]:
+    """Full scan with ``instr``. Returns (id, score); ``only_ids`` limits the scan to those rows."""
+    score_params = [term for term in terms for _ in range(2)]
+    clauses, params = _cjk_project_filter(project)
+    matches = ["(instr(o.title, ?) > 0 OR instr(o.content, ?) > 0)" for _ in terms]
+    clauses.append("(" + " OR ".join(matches) + ")")
+    params.extend(score_params)
+    if only_ids is not None:
+        clauses.append("o.id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(only_ids))
+    score = " + ".join("(instr(o.title, ?) > 0) * 2 + (instr(o.content, ?) > 0)" for _ in terms)
+    sql = (
+        f"SELECT o.id, ({score}) AS cjk_score FROM observations o WHERE {' AND '.join(clauses)} "
+        "ORDER BY cjk_score DESC, o.id DESC LIMIT ?"
+    )
+    rows = db.execute(sql, [*score_params, *params, limit]).fetchall()
+    return [(int(row[0]), int(row[1])) for row in rows]
+
+
+def _indexed_cjk_ids(
+    db: sqlite3.Connection, terms: list[str], project: str | None, limit: int,
+) -> list[int]:
+    """Index hits for rows not marked dirty, plus an ``instr`` scan of the dirty rows only."""
+    dirty = [int(row[0]) for row in db.execute("SELECT id FROM cjk_bg_dirty")]
+    dirty_set = set(dirty)
+    scores: dict[int, int] = {}
+    for term in terms:
+        title, content = cjk_index.term_hits(db, term)
+        for identifier in title - dirty_set:
+            scores[identifier] = scores.get(identifier, 0) + 2
+        for identifier in content - dirty_set:
+            scores[identifier] = scores.get(identifier, 0) + 1
+    ranked: list[tuple[int, int]] = []
+    if scores:
+        clauses, params = _cjk_project_filter(project)
+        clauses.append("o.id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(list(scores)))
+        kept = db.execute(f"SELECT o.id FROM observations o WHERE {' AND '.join(clauses)}", params)
+        ranked.extend((scores[int(row[0])], int(row[0])) for row in kept)
+    if dirty:
+        ranked.extend((score, identifier) for identifier, score in _scan_cjk_rows(db, terms, project, limit, dirty))
+    ranked.sort(key=lambda item: (-item[0], -item[1]))
+    return [identifier for _, identifier in ranked[:limit]]
+
+
+def _merge_lexical(cjk_ids: list[int], fts_rows: Sequence[Any]) -> list[tuple[int, int]]:
+    """Japanese substring candidates first, then FTS; each id once, ranks renumbered from 1."""
+    if not cjk_ids:
+        return list(fts_rows)
+    identifiers = dict.fromkeys([*cjk_ids, *(int(row[0]) for row in fts_rows)])
+    return [(identifier, rank) for rank, identifier in enumerate(identifiers, 1)]
+
+
 def rrf_hybrid_search(
     db: sqlite3.Connection,
     query: str,
@@ -837,6 +933,10 @@ def rrf_hybrid_search(
         import logging as _log
         _log.getLogger(__name__).warning("FTS query failed: %s", fts_err)
         fts_rows = []
+    fts_rows = _merge_lexical(
+        _fetch_cjk_ids(db, query, project, min(limit * VEC_INITIAL_MULTIPLIER, VEC_MAX_K)),
+        fts_rows,
+    )
 
     vec_emb = focused_embedding if focused_embedding else query_embedding
 
