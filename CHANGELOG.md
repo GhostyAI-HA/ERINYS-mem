@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Docs
+
+- README (English and Japanese) now describes the 0.7 features: the "New in"
+  section covers the experience ledger and Japanese substring matching, the
+  search and CLI sections mention them, and v0.6 moved to the release
+  highlights. `docs/COMPARISON.md` notes the substring match in its CJK caveat.
+
 ## [0.7.1] — 2026-12-04
 
 ### Fixed — source distribution size and local paths

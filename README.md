@@ -72,30 +72,29 @@ erinys search "auth cookie security" --project demo
 
 Retrieval runs in ~7–10 ms against a single local SQLite file, with zero LLM calls.
 
-## New in v0.6.0
+## New in v0.7
 
-**Historical backfill that preserves time.** `erinys backfill` imports reviewed
-Slack, email, chat, Web, or archive records with their original timestamps.
-Recorded time, valid time, and historical use events stay separate, so decay
-and reinforcement begin from what actually happened rather than the import
-date. Plan/apply digests, event-ledger idempotency, pre-write embedding,
-automatic backups, and a guarded rollback path make direct SQLite injection
-unnecessary. Apply is disabled by default. See
-[Timestamp-aware backfill](docs/BACKFILL.md).
+**Experience ledger: use → outcome → earned tier.** Being retrieved says nothing
+about whether a memory helped. `erinys_use` declares which memories a decision
+relied on, `erinys_outcome` records the task's verified result against them, and
+`erinys_experience` reports what each memory has earned: uses, credited wins and
+losses, a Wilson lower-bound score, and a tier (`proven` / `tested` /
+`disputed` / `untested`). Credit is fail-closed — use must be declared before
+the outcome, and a memory is credited only with an explicit attribution and a
+named verifier. `erinys_prune` keeps any memory with a credited win. Search
+ranking is unchanged unless `ERINYS_EXPERIENCE_BOOST=1`. No effect on task
+success has been measured yet. See the
+[ledger contract](docs/TOOLS.md#experience-ledger-contract) and
+[Limitations](docs/LIMITATIONS.md).
 
-**Admission / Activation Sentry.** Provenance says where memory came from;
-Sentry decides what it may be used for. Every write receives a server-controlled
-trust classification, while reads declare an `intended_use`. Recalled text does
-not become an instruction merely because it was retrieved, and risky directives
-inside untrusted records are blocked before content reaches the caller. See
-[Memory safety](docs/MEMORY_SAFETY.md).
-
-**Current Valid Claim Evidence Path v0 + GraphRAG read-only shadow.** A strict
-claim contract separates valid time, recorded time, scope, status, provenance,
-and edge verification. An opt-in shadow evaluates the existing RRF candidates
-over bounded verified paths without changing the production response. It is
-off by default and remains a measurement path, not the answer path. See the
-[rollout contract](CURRENT_VALID_CLAIM_ROLLOUT.md).
+**Japanese words inside sentences match by keyword.** FTS5 keeps a whole
+kanji/katakana run as one token, so a word in the middle of a sentence never
+matched lexically. Kanji/katakana words in the query are now matched as
+substrings and merged ahead of the FTS candidates, backed by a character-bigram
+index. A new database gets the index automatically; an existing one builds it
+with `python -m erinys_memory.cjk_index build`. Hiragana-only words are not
+covered, and there is no Japanese retrieval benchmark yet. Queries without
+kanji or katakana return the same results as before.
 
 ## Benchmarks
 
@@ -129,7 +128,7 @@ The story of how we got here → [🇺🇸 English](docs/benchmark_story_en.md) 
 
 > Distillation and the Dream Cycle are the generative edge of ERINYS: from memories that existed, it even synthesizes memories that never did. Both are LLM-backed and live outside the zero-LLM retrieval path.
 
-**Adaptive search.** Query complexity is classified automatically (L1/L2/L3): simple keyword lookups stay FTS-heavy, complex multi-hop questions shift to vector-heavy retrieval. WHY/WHO/WHEN intents adjust boost parameters and graph edge types, and graph-reachable neighbors are reranked upward. CJK queries route to vector search by default, where embedding models outperform FTS5's porter tokenizer.
+**Adaptive search.** Query complexity is classified automatically (L1/L2/L3): simple keyword lookups stay FTS-heavy, complex multi-hop questions shift to vector-heavy retrieval. WHY/WHO/WHEN intents adjust boost parameters and graph edge types, and graph-reachable neighbors are reranked upward. CJK queries route to vector search by default, where embedding models outperform FTS5's porter tokenizer; kanji/katakana words in the query are also matched as substrings, so a Japanese word inside a sentence can still hit by keyword.
 
 ## Design philosophy
 
@@ -161,7 +160,7 @@ If memory contains both "use PostgreSQL" and "use SQLite", ERINYS detects the co
 
 Two searches run simultaneously and fuse results:
 
-- **Keyword search** (FTS5) — exact term matching with NEAR phrase expansion.
+- **Keyword search** (FTS5) — exact term matching with NEAR phrase expansion, plus substring matching for kanji/katakana words.
 - **Vector search** (sqlite-vec) — semantic similarity via local embeddings.
 - **RRF fusion** — Reciprocal Rank Fusion combines both rankings with adaptive weights.
 - **Intent routing** — WHY/WHEN/WHO queries adjust boost parameters and edge types.
@@ -218,6 +217,11 @@ erinys context --project my-app --limit 10 --readonly --json
 erinys save --title "Decision" --content "What: ..." --type decision --project my-app --json
 erinys undistilled --project my-app --limit 10 --json
 erinys distill 123 --level meta --json
+
+# experience ledger: declare use, record the verified outcome, read what was earned
+erinys use --ids 42 --task deploy-fix --usage "followed the rollback steps" --json
+erinys outcome --task deploy-fix --status POSITIVE --verified-by ci --credit 42=0.9 --json
+erinys experience --project my-app --json
 ```
 
 - `--readonly` reads via SQLite `mode=ro` — keyword search only, no migration or audit-log writes. Drop it when semantic search is needed.
@@ -263,6 +267,7 @@ Every tool returns the same `{ok, data, error}` envelope. Full per-tool referenc
 │ distill.py    │ policy.py   │  3-level distill   │ access policy
 │ backfill.py   │ sentry.py   │  event ledger      │ use control
 │ claim_shadow  │ policy.py   │  read-only graph   │ access policy
+│ experience.py │ cjk_index.py│  use → outcome     │ JP bigram index
 │ provenance.py │ db.py       │  lineage stamps    │ SQLite + vec
 ├─────────────────────────────┤
 │ embedding.py                │  fastembed (multilingual-MiniLM, 384d)
@@ -284,6 +289,7 @@ ollama pull gemma4:e4b                   # only for distill / dream (LLM feature
 
 ## Release highlights
 
+- **v0.6** — [timestamp-aware backfill](docs/BACKFILL.md) (imports keep their original time; apply is off by default), [Admission / Activation Sentry](docs/MEMORY_SAFETY.md) (recalled text is not an instruction; untrusted directives are blocked), Current Valid Claim evidence path with a read-only GraphRAG shadow ([rollout contract](CURRENT_VALID_CLAIM_ROLLOUT.md))
 - **v0.5** — benchmark truth (reproduced numbers, first `_m` split evaluation), temporal grounding, answerability, opt-in memory access policy, QA / answerability eval harnesses
 - **v0.4** — VMG: server-stamped provenance, `erinys_lineage`, verified forgetting (`erinys_forget`); MAGMA retrieval (adaptive weights, intent routing, graph reranking)
 - **v0.2** — adaptive retrieval, intent-aware router, distillation quality scoring, dream outcome scoring

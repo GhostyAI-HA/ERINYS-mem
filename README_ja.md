@@ -72,26 +72,26 @@ erinys search "認証 Cookie セキュリティ" --project demo
 
 検索はローカルのSQLiteファイル1つに対して約7〜10ms、LLM呼び出しゼロで走る。
 
-## v0.6.0の追加機能
+## v0.7の追加機能
 
-**時刻を保つ履歴Backfill。** `erinys backfill`は、確認済みのSlack、メール、
-チャット、Web、アーカイブ記録を元の時刻付きで取り込む。記録時刻、有効期間、
-過去の利用イベントを分けて保持するため、減衰と強化は取込日ではなく実際の履歴を
-起点に計算される。plan/apply digest、event ledgerによる冪等性、書込前embedding、
-自動backup、安全条件付きrollbackを備え、SQLiteへの直接投入は不要。
-applyは既定OFF。詳細は[Timestamp-aware backfill](docs/BACKFILL.md)。
+**経験の台帳: 使用 → 成果 → 実績。** 検索で返ったことは、その記憶が役に立った
+証拠にならない。`erinys_use`で判断に使った記憶を申告し、`erinys_outcome`で
+タスクの検証済みの結果をそれに結び、`erinys_experience`で各記憶の実績を読む。
+返るのは使用回数、手柄として認めた勝ち負け、Wilson下限のスコア、そして階級
+（`proven` / `tested` / `disputed` / `untested`）。手柄の付け方はfail-closedで、
+使用は結果より前に申告されている必要があり、明示の帰属と検証者の名前がそろった
+記憶にだけ付く。手柄のある記憶は`erinys_prune`で消えない。検索順位は
+`ERINYS_EXPERIENCE_BOOST=1`にしない限り変わらない。タスクの成功率への効果は
+まだ測っていない。詳細は[台帳の契約](docs/TOOLS.md#experience-ledger-contract)と
+[Limitations](docs/LIMITATIONS.md)。
 
-**Admission / Activation Sentry。** Provenanceが「どこから来たか」を示し、
-Sentryは「何に使ってよいか」を判定する。保存時にサーバーが信頼区分を付け、
-読取側は`intended_use`を宣言する。記憶から文章を呼び出しても、それだけで命令権限
-にはならない。未信頼記録に含まれる危険な指示は呼び出し元へ渡す前に遮断する。
-詳細は[Memory safety](docs/MEMORY_SAFETY.md)。
-
-**Current Valid Claim Evidence Path v0＋GraphRAG read-only shadow。**
-有効期間、記録時刻、scope、status、provenance、edge検証状態を分離した厳密なclaim
-契約を追加した。opt-inのshadowは既存RRF候補を検証済みedgeだけで評価するが、
-本番レスポンスは変更しない。既定OFFで、まだ回答経路ではなく測定経路。
-詳細は[rollout contract](CURRENT_VALID_CLAIM_ROLLOUT.md)。
+**文中の日本語の語がキーワードで当たる。** FTS5は漢字・カタカナの連なりを丸ごと
+1語として扱うため、文の途中にある語はキーワードでは当たらなかった。クエリ中の
+漢字・カタカナの語を部分一致で引き、FTSの候補より前に混ぜるようにした。裏では
+2文字組の索引を使う。新しいDBには索引が自動で作られ、既存のDBは
+`python -m erinys_memory.cjk_index build`で作る。ひらがなだけの語は対象外で、
+日本語の検索ベンチマークはまだ無い。漢字・カタカナを含まないクエリの結果は
+これまでと同じ。
 
 ## ベンチマーク
 
@@ -125,7 +125,7 @@ Sentryは「何に使ってよいか」を判定する。保存時にサーバ�
 
 > 蒸留とDream CycleはERINYSの生成的な一面だ。あった記憶から、なかった記憶すら合成する。どちらもLLMを使い、ゼロLLM検索の経路の外側で動く。
 
-**適応検索。** クエリの複雑さを自動分類（L1/L2/L3）し、単純なキーワード検索はFTS寄り、複雑なマルチホップ質問はベクトル寄りに切り替える。WHY/WHO/WHEN の意図でブーストとグラフエッジ種別を調整し、グラフ到達可能な近傍を再ランキングする。CJKクエリは既定でベクトル検索に振られる — 非ラテン文字ではFTS5のporterトークナイザより埋め込みが強い。
+**適応検索。** クエリの複雑さを自動分類（L1/L2/L3）し、単純なキーワード検索はFTS寄り、複雑なマルチホップ質問はベクトル寄りに切り替える。WHY/WHO/WHEN の意図でブーストとグラフエッジ種別を調整し、グラフ到達可能な近傍を再ランキングする。CJKクエリは既定でベクトル検索に振られる — 非ラテン文字ではFTS5のporterトークナイザより埋め込みが強い。クエリ中の漢字・カタカナの語は部分一致でも引くので、文中の日本語の語もキーワードで当たる。
 
 ## 設計思想
 
@@ -157,7 +157,7 @@ Sentryは「何に使ってよいか」を判定する。保存時にサーバ�
 
 2つの検索を同時に実行し、結果を融合する。
 
-- **キーワード検索**（FTS5）— NEARフレーズ展開つきの厳密一致。
+- **キーワード検索**（FTS5）— NEARフレーズ展開つきの厳密一致。漢字・カタカナの語は部分一致でも引く。
 - **ベクトル検索**（sqlite-vec）— ローカル埋め込みによる意味的類似。
 - **RRF融合** — Reciprocal Rank Fusionが両ランキングを適応重みで統合。
 - **意図ルーティング** — WHY/WHEN/WHOクエリでブーストとエッジ種別を調整。
@@ -214,6 +214,11 @@ erinys context --project my-app --limit 10 --readonly --json
 erinys save --title "決定" --content "What: ..." --type decision --project my-app --json
 erinys undistilled --project my-app --limit 10 --json
 erinys distill 123 --level meta --json
+
+# 経験の台帳: 使用を申告し、検証済みの結果を記録し、実績を読む
+erinys use --ids 42 --task deploy-fix --usage "ロールバック手順に従った" --json
+erinys outcome --task deploy-fix --status POSITIVE --verified-by ci --credit 42=0.9 --json
+erinys experience --project my-app --json
 ```
 
 - `--readonly` はSQLite `mode=ro` で読む — キーワード検索のみ、マイグレーションや監査ログの書き込みなし。セマンティック検索が要るときは外す。
@@ -259,6 +264,7 @@ erinys distill 123 --level meta --json
 │ distill.py    │ policy.py   │  3段階蒸留          │ アクセスポリシー
 │ backfill.py   │ sentry.py   │  event ledger      │ 利用制御
 │ claim_shadow  │ policy.py   │  read-only graph   │ access policy
+│ experience.py │ cjk_index.py│  使用 → 成果        │ 日本語2文字組索引
 │ provenance.py │ db.py       │  来歴の刻印         │ SQLite + vec
 ├─────────────────────────────┤
 │ embedding.py                │  fastembed (multilingual-MiniLM, 384d)
@@ -280,6 +286,7 @@ ollama pull gemma4:e4b                   # distill / dream（LLM機能）を使�
 
 ## リリースハイライト
 
+- **v0.6** — [時刻を保つ履歴Backfill](docs/BACKFILL.md)（取込は元の時刻を保つ。applyは既定OFF）、[Admission / Activation Sentry](docs/MEMORY_SAFETY.md)（呼び出した文章は命令にならない。未信頼の指示は遮断）、Current Valid Claimの証拠経路とread-onlyのGraphRAG shadow（[rollout contract](CURRENT_VALID_CLAIM_ROLLOUT.md)）
 - **v0.5** — ベンチマーク再現値の正直な報告（`_m` split初評価を含む）、時間グラウンディング、回答可能性、オプトインのメモリアクセスポリシー、QA/回答可能性の評価ハーネス
 - **v0.4** — VMG: サーバー刻印の来歴、`erinys_lineage`、検証可能な忘却（`erinys_forget`）。MAGMA検索（適応重み・意図ルーティング・グラフ再ランキング）
 - **v0.2** — 適応検索、意図認識ルーター、蒸留品質スコアリング、Dream結果スコアリング

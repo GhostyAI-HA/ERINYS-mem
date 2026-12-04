@@ -162,8 +162,9 @@ out-express Graphiti on temporal graphs. It occupies a different point: the
 - You need a **proven, high-adoption** system with a large community *today* —
   ERINYS is alpha; that maturity lives elsewhere.
 - Your use case is **CJK-heavy and you require morphological analysis** — ERINYS
-  relies on vector search for CJK (no morphological analyzer, no independent CJK
-  benchmark yet; see [LIMITATIONS.md](LIMITATIONS.md)).
+  relies on vector search for CJK, plus substring matching for kanji/katakana
+  words since 0.7.0 (no morphological analyzer, no independent CJK benchmark
+  yet; see [LIMITATIONS.md](LIMITATIONS.md)).
 
 ---
 
