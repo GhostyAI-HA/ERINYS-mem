@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-04
+
 ### Fixed — source distribution size and local paths
 
 - The sdist no longer carries benchmark result data (`benchmarks/results`,
