@@ -2,7 +2,7 @@
 
 > 発注: HyperAION main loop (Claude) / 実装: codex gpt-5.5 luna max
 > 前提: w1完了済み（commit ae18341）。このパックはその上に積む。
-> cwd: /Users/fujiyoshi/oss/ERINYS-mem
+> cwd: <repo root>
 
 ## ゴール
 1. comparison.csv スキーマに `top_k` 列を追加（run_comparison.py書き込み+make_table.py表示。既存rowはresults/内のsummary JSONのtop_kから復元してCSVを再構築するスクリプト or 手復元、方法は任せる。復元不能行があれば `unknown` と記す）

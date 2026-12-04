@@ -23,6 +23,6 @@
 [ablation] 23/25 convomem/ablate_rrf_plain/k10 done R@5= R@10=97.6 (107s)
 [ablation] 24/25 convomem/ablate_vec_only/k10 done R@5= R@10=97.6 (105s)
 [ablation] 25/25 convomem/ablate_fts_only/k10 done R@5= R@10=97.4 (112s)
-[ablation] aggregated 25 rows -> /Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/ablation/ablation.csv
-[ablation] table -> /Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/ablation/ABLATION_RESULTS.md
+[ablation] aggregated 25 rows -> benchmarks/comparison/results/ablation/ablation.csv
+[ablation] table -> benchmarks/comparison/results/ablation/ABLATION_RESULTS.md
 [ablation] SWEEP_COMPLETE

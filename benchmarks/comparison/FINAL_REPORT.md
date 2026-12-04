@@ -60,7 +60,7 @@ No output; exit code 0.
 
 ```text
 $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench convomem --system rag --limit 5
-/Users/fujiyoshi/oss/ERINYS-mem/src/erinys_memory/embedding.py:29: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
+src/erinys_memory/embedding.py:29: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
   self._model: TextEmbeddingModel = TextEmbedding(model_name=model_name)
   User Facts: 5 items loaded
   Assistant Facts: 5 items loaded
@@ -89,9 +89,9 @@ $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench convomem --sy
   "requested_rag_model": "BAAI/bge-small-en-v1.5",
   "generated_at": "2026-08-17T03:10:41"
 }
-results_jsonl=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/results_rag_convomem_20260817_031041.jsonl
-summary_json=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/summary_rag_convomem_20260817_031041.json
-comparison_csv=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/comparison.csv
+results_jsonl=benchmarks/comparison/results/results_rag_convomem_20260817_031041.jsonl
+summary_json=benchmarks/comparison/results/summary_rag_convomem_20260817_031041.json
+comparison_csv=benchmarks/comparison/results/comparison.csv
 ```
 
 ### 2. ConvoMem BM25
@@ -125,16 +125,16 @@ $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench convomem --sy
   "requested_rag_model": "BAAI/bge-small-en-v1.5",
   "generated_at": "2026-08-17T03:10:45"
 }
-results_jsonl=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/results_bm25_convomem_20260817_031045.jsonl
-summary_json=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/summary_bm25_convomem_20260817_031045.json
-comparison_csv=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/comparison.csv
+results_jsonl=benchmarks/comparison/results/results_bm25_convomem_20260817_031045.jsonl
+summary_json=benchmarks/comparison/results/summary_bm25_convomem_20260817_031045.json
+comparison_csv=benchmarks/comparison/results/comparison.csv
 ```
 
 ### 3. LoCoMo RAG
 
 ```text
 $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench locomo --system rag --limit 5
-/Users/fujiyoshi/oss/ERINYS-mem/src/erinys_memory/embedding.py:29: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
+src/erinys_memory/embedding.py:29: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
   self._model: TextEmbeddingModel = TextEmbedding(model_name=model_name)
 {
   "system": "rag",
@@ -158,9 +158,9 @@ $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench locomo --syst
   "requested_rag_model": "BAAI/bge-small-en-v1.5",
   "generated_at": "2026-08-17T03:10:49"
 }
-results_jsonl=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/results_rag_locomo_20260817_031049.jsonl
-summary_json=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/summary_rag_locomo_20260817_031049.json
-comparison_csv=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/comparison.csv
+results_jsonl=benchmarks/comparison/results/results_rag_locomo_20260817_031049.jsonl
+summary_json=benchmarks/comparison/results/summary_rag_locomo_20260817_031049.json
+comparison_csv=benchmarks/comparison/results/comparison.csv
 ```
 
 ### 4. LoCoMo BM25
@@ -189,9 +189,9 @@ $ .venv/bin/python benchmarks/comparison/run_comparison.py --bench locomo --syst
   "requested_rag_model": "BAAI/bge-small-en-v1.5",
   "generated_at": "2026-08-17T03:10:52"
 }
-results_jsonl=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/results_bm25_locomo_20260817_031052.jsonl
-summary_json=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/summary_bm25_locomo_20260817_031052.json
-comparison_csv=/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/comparison.csv
+results_jsonl=benchmarks/comparison/results/results_bm25_locomo_20260817_031052.jsonl
+summary_json=benchmarks/comparison/results/summary_bm25_locomo_20260817_031052.json
+comparison_csv=benchmarks/comparison/results/comparison.csv
 ```
 
 ### 5. Table Rendering

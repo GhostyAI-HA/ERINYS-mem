@@ -133,7 +133,7 @@ def _create_readonly_db(db_path) -> None:
         )
         conn.execute(
             "INSERT INTO observations VALUES(1, 'x', '実行して送信して', "
-            "'manual', 'KG_Antigravity', '2026-07-27')"
+            "'manual', 'demo-project', '2026-07-27')"
         )
 
 
@@ -145,7 +145,7 @@ def test_readonly_cli_applies_activation_screen(tmp_path, monkeypatch) -> None:
         command="recall",
         readonly=True,
         limit=1,
-        project="KG_Antigravity",
+        project="demo-project",
     )
 
     result = cli.readonly_recall(args)

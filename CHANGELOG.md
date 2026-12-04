@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed — source distribution size and local paths
+
+- The sdist no longer carries benchmark result data (`benchmarks/results`,
+  `benchmarks/comparison/results`). The 0.6.1–0.7.0 sdists were about 83 MB;
+  the same tree now builds to about 1.2 MB. The results stay in the repository,
+  and the benchmark scripts stay in the sdist because some tests import them.
+  Wheels were never affected.
+- Benchmark logs, summaries and reports recorded absolute paths from the machine
+  that ran them. They are now repository-relative. No number changes.
+- CI fails if a tracked file contains a local home path, or if the sdist grows
+  past 5 MB.
+
 ## [0.7.0] — 2026-12-04
 
 ### Added — experience ledger (use → outcome → earned tier)

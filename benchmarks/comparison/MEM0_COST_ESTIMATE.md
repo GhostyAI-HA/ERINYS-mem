@@ -2,7 +2,7 @@
 
 Status: `SKIP` when the smoke summary is gated; no Mem0 LLM call is made in that state.
 
-Settings (secrets omitted): `{"embedder_model": "text-embedding-3-small", "embedder_provider": "openai", "llm_model": "gpt-4.1-mini", "llm_provider": "openai", "package": "mem0ai", "required_env": "OPENAI_API_KEY", "required_env_present": true, "storage_dir": "/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/mem0_local", "vector_store_mode": "local_oss", "vector_store_provider": "qdrant"}`
+Settings (secrets omitted): `{"embedder_model": "text-embedding-3-small", "embedder_provider": "openai", "llm_model": "gpt-4.1-mini", "llm_provider": "openai", "package": "mem0ai", "required_env": "OPENAI_API_KEY", "required_env_present": true, "storage_dir": "benchmarks/comparison/results/mem0_local", "vector_store_mode": "local_oss", "vector_store_provider": "qdrant"}`
 
 The projection is derived from the smoke summary and the full cached benchmark loader.
 The adapter performs one `Memory.add(infer=True)` call per source document; input tokens use the recorded approximation when provider usage is unavailable.

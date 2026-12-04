@@ -27,7 +27,7 @@
     "embedder_model": "text-embedding-3-small",
     "vector_store_provider": "qdrant",
     "vector_store_mode": "local_oss",
-    "storage_dir": "/Users/fujiyoshi/oss/ERINYS-mem/benchmarks/comparison/results/mem0_local"
+    "storage_dir": "benchmarks/comparison/results/mem0_local"
   },
   "smoke": {
     "requested_cases": 5,

@@ -60,6 +60,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/erinys_memory"]
 
+# The sdist carries what is needed to build and test the package. Benchmark
+# result data stays in the repository only: it made the 0.6.1–0.7.0 sdists
+# about 83 MB. The benchmark scripts stay in, because some tests import them.
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/benchmarks/results",
+    "/benchmarks/comparison/results",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
