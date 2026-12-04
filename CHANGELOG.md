@@ -2,16 +2,7 @@
 
 ## [Unreleased]
 
-### Fixed — LoCoMo category labels
-
-- `benchmarks/locomo_bench.py` labelled LoCoMo category 1 "single-hop", 3
-  "temporal-inference" and 4 "open-domain". LoCoMo's own evaluation code
-  defines 1 = multi-hop, 3 = open-domain, 4 = single-hop. Labels are corrected;
-  no number changes. Result files written before 2026-11-25 keep the old labels.
-- Docs no longer claim temporal inference is the weakest category. The ~76% R@5
-  row is open-domain inference; LoCoMo's temporal category is ~95% R@5.
-
-## [0.7.0] — 2026-11-25
+## [0.7.0] — 2026-12-04
 
 ### Added — experience ledger (use → outcome → earned tier)
 
@@ -31,16 +22,48 @@ helped. This release adds a ledger that ties declared uses to verified outcomes.
 - New table `memory_uses`, created if missing on startup. No existing table is
   altered and `schema_version` is not bumped, so databases whose version numbers
   mean something else still get the table.
+- `erinys_experience` also reports `seen_positive` / `seen_negative`: raw outcome
+  counts regardless of credit. They never feed tier or score.
+
+### Added — Japanese words inside sentences match lexically
+
+The FTS5 `unicode61` tokenizer keeps a whole kanji/katakana run as one token, so
+a Japanese word inside a sentence never matched by keyword.
+
+- Kanji/katakana runs of two or more characters in the query (at most six) are
+  now matched as substrings: a title hit scores 2, a content hit 1. These
+  candidates are merged ahead of the FTS candidates and filtered by project the
+  same way.
+- New module `erinys_memory.cjk_index`: an FTS5 table of character bigrams, kept
+  in step by SQL-only triggers that mark changed ids. Search never writes; marked
+  ids are scored with `instr`, so results equal a full scan either way.
+- A new, empty database gets the index on startup. An existing database does
+  not: build it with `python -m erinys_memory.cjk_index build` (`rollback`
+  removes it, `status` reports it). Without the index the same candidates come
+  from a full `instr` scan, which is slower on large databases.
+- Queries with no kanji or katakana are unchanged: LoCoMo returns identical ids
+  for all 1,982 searches before and after.
 
 ### Changed
 
 - `erinys_prune` no longer removes a memory that has at least one credited win.
 - `erinys_forget` adds `memory_uses` to its residue check.
 
+### Fixed — LoCoMo category labels
+
+- `benchmarks/locomo_bench.py` labelled LoCoMo category 1 "single-hop", 3
+  "temporal-inference" and 4 "open-domain". LoCoMo's own evaluation code
+  defines 1 = multi-hop, 3 = open-domain, 4 = single-hop. Labels are corrected;
+  no number changes. Result files written before 2026-11-25 keep the old labels.
+- Docs no longer claim temporal inference is the weakest category. The ~76% R@5
+  row is open-domain inference; LoCoMo's temporal category is ~95% R@5.
+
 ### Not claimed
 
 - No measured effect on task success yet, and the caller's declarations are not
   independently verified. See docs/LIMITATIONS.md.
+- No Japanese retrieval benchmark yet. Hiragana-only words are not covered by
+  the substring match, and there is still no morphological analyzer.
 
 ## [0.6.2] — 2026-11-02
 

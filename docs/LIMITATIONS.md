@@ -127,8 +127,14 @@ FTS5's `porter` tokenizer does not segment CJK text well. ERINYS compensates by
 routing CJK and mixed CJK+ASCII queries to **vector-heavy** retrieval, where the
 multilingual embedding model outperforms keyword matching. This works in practice
 (the default model is multilingual MiniLM), but there is **no independent
-Japanese/CJK benchmark** yet, and no morphological analyzer — Japanese
-named-entity and inflection handling rely entirely on the embedding model.
+Japanese/CJK benchmark** yet, and no morphological analyzer — inflection
+handling relies entirely on the embedding model.
+
+Since 0.7.0, kanji/katakana runs of two or more characters in a query are also
+matched as substrings, so a Japanese word inside a sentence can match by
+keyword. Hiragana-only words are not covered. An existing database needs
+`python -m erinys_memory.cjk_index build` to use the index; without it the same
+match runs as a full scan.
 
 ## LLM-dependent features are not "zero-LLM"
 
