@@ -1,6 +1,6 @@
 [project]
 name = "erinys-memory"
-version = "0.7.1"
+version = "0.8.0"
 description = "Reflexive Memory for AI Agents — MCP Server"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,7 @@ classifiers = [
     "Topic :: Database",
 ]
 dependencies = [
+    "tzdata>=2024.1",
     "fastmcp>=3.2.0",
     "sqlite-vec>=0.1.6",
     "fastembed>=0.4.0",

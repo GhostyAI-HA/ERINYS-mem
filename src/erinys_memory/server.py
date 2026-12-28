@@ -29,6 +29,8 @@ from .backfill_contracts import (
 from .collider import MemoryCollider, get_collision, pair_similarity, save_collision
 from .claim_shadow_runtime import claim_shadow_enabled, observe_shadow_search
 from .config import ErinysConfig
+from .receipt_resolution import resolve_receipts, separate_sources
+from .temporal import current_filter
 from .provenance import build_provenance
 from .sentry import (
     blocked_count,
@@ -581,6 +583,27 @@ def _search_results(
         if excluded_for_use(record, intended_use):
             continue
         filtered.append(record)
+    if intended_use == "evidence" and filtered:
+        clause, values = current_filter(_now().isoformat())
+        clauses = [clause]
+        params: list[object] = list(values)
+        if not include_anti_patterns:
+            clauses.append("COALESCE(o.is_anti_pattern, 0) = 0")
+        if not include_distilled:
+            clauses.append("o.distillation_level IS NULL")
+        for key, value in (metadata_filter or {}).items():
+            clauses.append("json_extract(o.metadata, ?) = ?")
+            params.extend([f"$.{key}", value])
+        # 訂正先も同じプロジェクト、スコープ、セッションに限定する。
+        changes = resolve_receipts(_db(), filtered, query, clauses, params)
+        ordered = {}
+        for item in filtered:
+            replacement = changes.get(item["id"])
+            if replacement:
+                item = _normalize_observation(replacement)
+                item["why_included"] = {"summary": "Later correction in the same session"}
+            ordered.setdefault(item["id"], separate_sources(item))
+        filtered = list(ordered.values())
     return filtered[:normalized_limit]
 
 
@@ -844,8 +867,14 @@ def _flag_consolidation_conflicts(record: dict[str, Any], status: str, obs_type:
         hits = conflict_check(_db(), int(record["id"]), limit=3)
         ids = [int(hit["observation"]["id"]) for hit in hits]
         if ids:
-            record["metadata"] = {**(record.get("metadata") or {}), "conflicts_with": ids}
-            update_observation(_db(), int(record["id"]), {"metadata": record["metadata"]})
+            metadata = record.get("metadata") or {}
+            safety = metadata.get("memory_safety")
+            receipt = (metadata.get("finish_receipt_id") or metadata.get("schema") == "ha-memory-receipt-v1"
+                       or isinstance(safety, dict) and safety.get("source_class") == "receipt")
+            if not receipt:
+                updated = {**metadata, "conflicts_with": ids}
+                update_observation(_db(), int(record["id"]), {"metadata": updated})
+                record["metadata"] = updated
             _audit("consolidation_conflict", "observation", int(record["id"]), {"conflicts": ids})
         return ids
     except Exception as exc:
@@ -1740,7 +1769,15 @@ def erinys_conflict_check(
     """Detect contradicting observations."""
 
     def action() -> dict[str, Any]:
-        conflicts = conflict_check(_db(), observation_id)
+        projects = _resolve_allowed_projects(None)
+        scopes = _resolve_allowed_scopes(None)
+        source = _fetch_observation(observation_id)
+        if not retrieve_policy([source], allowed_projects=projects, allowed_scopes=scopes):
+            raise PolicyDeniedError("conflict source outside the configured policy")
+        conflicts = [
+            hit for hit in conflict_check(_db(), observation_id)
+            if retrieve_policy([hit["observation"]], allowed_projects=projects, allowed_scopes=scopes)
+        ]
         _audit("conflict_check", "observation", observation_id, {"count": len(conflicts)})
         return {"observation_id": observation_id, "conflicts": conflicts}
 

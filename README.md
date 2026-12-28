@@ -72,6 +72,22 @@ erinys search "auth cookie security" --project demo
 
 Retrieval runs in ~7–10 ms against a single local SQLite file, with zero LLM calls.
 
+## New in v0.8.0 — conversation memory and corrections
+
+Read a Codex event without treating assistant output or host notices as user instructions. Separate one-off Japanese reply requests from standing preferences and validate named time zones.
+
+```python
+from erinys_memory.conversation import extract_turn
+
+turn = extract_turn({"type": "response_item", "payload": {
+    "type": "message", "role": "user",
+    "content": [{"type": "input_text", "text": "My time zone is Asia/Tokyo."}],
+}})
+assert "Asia/Tokyo" in turn["preferences"][0]
+```
+
+This function only examines the supplied event and does not save it. Conflict checks compare current, accepted records in the same project and scope. Evidence search (`intended_use="evidence"`) can surface a later Japanese name or draft-length correction within four hours in the same session for `ha-memory-receipt-v1` records. The stored text stays intact.
+
 ## New in v0.7
 
 **Experience ledger: use → outcome → earned tier.** Being retrieved says nothing

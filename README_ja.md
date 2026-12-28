@@ -72,6 +72,22 @@ erinys search "認証 Cookie セキュリティ" --project demo
 
 検索はローカルのSQLiteファイル1つに対して約7〜10ms、LLM呼び出しゼロで走る。
 
+## v0.8.0 会話からの記憶と訂正
+
+Codexの会話ログから本人の入力を取り出します。AIの出力やホストの通知は除き、「今回だけ」の返信指示と継続的な好みを分けます。タイムゾーンは実在する地域名を確認して候補にします。
+
+```python
+from erinys_memory.conversation import extract_turn
+
+turn = extract_turn({"type": "response_item", "payload": {
+    "type": "message", "role": "user",
+    "content": [{"type": "input_text", "text": "今回だけ英語で返信して"}],
+}})
+assert turn["temporary_reply"] and not turn["preferences"]
+```
+
+この関数は入力した1件だけを解析し、保存しません。矛盾の検出対象は同じプロジェクトとスコープで現在有効な記憶です。根拠検索（`intended_use="evidence"`）では、`ha-memory-receipt-v1` 形式の同じセッションで4時間以内にあった名称や文章量の訂正を優先します。原文は保持します。
+
 ## v0.7の追加機能
 
 **経験の台帳: 使用 → 成果 → 実績。** 検索で返ったことは、その記憶が役に立った

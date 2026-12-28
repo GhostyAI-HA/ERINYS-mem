@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-29
+
+- Extract user-authored text from Codex and Claude conversation records with `erinys_memory.conversation.extract_turn`. The caller supplies each event. No transcript scanning or automatic writes.
+- Distinguish one-off Japanese replies from standing instructions and validate named time zones.
+- Limit conflict checks to current, accepted observations in the same project and scope. Preserve receipt metadata during conflict tagging.
+- In evidence searches, prefer supported same-session corrections for Japanese names and draft length in `ha-memory-receipt-v1` records. Label legacy mixed-source decisions without rewriting history.
+
+Install with `python -m pip install --upgrade erinys-memory==0.8.0`. No schema migration is required for this update from 0.7.1.
+
 ### Docs
 
 - README (English and Japanese) now describes the 0.7 features: the "New in"

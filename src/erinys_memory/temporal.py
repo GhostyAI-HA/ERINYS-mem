@@ -253,6 +253,15 @@ def query_as_of(
     return normalized[:limit]
 
 
+def current_filter(moment: str) -> tuple[str, list[str]]:
+    """現在有効で、受け入れ済みの観測だけを対象にする。"""
+    return """julianday(o.valid_from) <= julianday(?)
+        AND (o.valid_until IS NULL OR julianday(?) < julianday(o.valid_until))
+        AND o.superseded_by IS NULL
+        AND COALESCE(json_extract(o.metadata, '$.admission_status'), 'accepted') = 'accepted'
+        AND COALESCE(json_extract(o.metadata, '$.memory_safety.admission_verdict'), 'allow') != 'quarantine'""", [moment, moment]
+
+
 def conflict_check(
     db: sqlite3.Connection,
     observation_id: int,
@@ -261,20 +270,20 @@ def conflict_check(
 ) -> list[dict[str, Any]]:
     """embedding 類似度と否定表現で矛盾候補を検出する。"""
     source = _fetch_observation(db, observation_id)
+    moment = datetime.now(timezone.utc).isoformat()
+    clause, params = current_filter(moment)
+    if not db.execute(
+        f"SELECT 1 FROM observations o WHERE o.id = ? AND {clause}",
+        [observation_id, *params],
+    ).fetchone():
+        return []
     source_blob = _fetch_embedding_blob(db, observation_id)
     source_vector = _vector_from_blob(source_blob)
-    neighbor_count = max(limit * 10, 20)
-    rows = db.execute(
-        """
-        SELECT rowid
-        FROM vec_observations
-        WHERE embedding MATCH ? AND k = ?
-        """,
-        [source_blob, neighbor_count],
-    ).fetchall()
-    candidate_ids = [int(row[0]) for row in rows if int(row[0]) != observation_id]
+    candidate_ids = _nearest_ids(db, source_blob, observation_id, limit)
     conflicts: list[dict[str, Any]] = []
-    for candidate, candidate_vector in _fetch_candidates_batch(db, candidate_ids):
+    for candidate, candidate_vector in _fetch_candidates_batch(db, candidate_ids, moment):
+        if (source["project"], source["scope"]) != (candidate["project"], candidate["scope"]):
+            continue
         similarity = _cosine_similarity(source_vector, candidate_vector)
         if similarity < similarity_threshold:
             continue
@@ -285,19 +294,34 @@ def conflict_check(
     return conflicts[:limit]
 
 
+def _nearest_ids(
+    db: sqlite3.Connection, source_blob: bytes, observation_id: int, limit: int,
+) -> list[int]:
+    rows = db.execute(
+        """
+        SELECT rowid
+        FROM vec_observations
+        WHERE embedding MATCH ? AND k = ?
+        """,
+        [source_blob, max(limit * 10, 20)],
+    ).fetchall()
+    return [int(row[0]) for row in rows if int(row[0]) != observation_id]
+
+
 # 候補 observation と embedding を 1 クエリで取得する（N+1 回避）。
 def _fetch_candidates_batch(
-    db: sqlite3.Connection, candidate_ids: list[int]
+    db: sqlite3.Connection, candidate_ids: list[int], moment: str
 ) -> list[tuple[dict[str, Any], list[float]]]:
     if not candidate_ids:
         return []
+    clause, params = current_filter(moment)
     rows = db.execute(
         f"""SELECT o.*, v.embedding AS _embedding
         FROM observations o
         JOIN vec_observations v ON v.rowid = o.id
-        WHERE o.id IN ({",".join("?" for _ in candidate_ids)})
+        WHERE o.id IN ({",".join("?" for _ in candidate_ids)}) AND {clause}
         """,
-        candidate_ids,
+        [*candidate_ids, *params],
     ).fetchall()
     pairs = []
     for row in rows:

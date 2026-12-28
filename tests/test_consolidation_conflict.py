@@ -8,11 +8,31 @@ erinys_save が保護corefact(decision/anti_pattern)の新規保存時のみ con
 from __future__ import annotations
 
 import sys
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import erinys_memory.server as srv
+
+
+@pytest.mark.parametrize("metadata", [
+    {"finish_receipt_id": "finish-1"},
+    {"memory_safety": {"source_class": "receipt"}},
+])
+def test_receipt_conflicts_are_audited_without_mutating_saved_record(
+    monkeypatch: pytest.MonkeyPatch, metadata: dict[str, object],
+) -> None:
+    audits: list[tuple[object, ...]] = []
+    monkeypatch.setattr(srv, "_db", lambda: None)
+    monkeypatch.setattr(srv, "conflict_check", lambda *_args, **_kwargs: [{"observation": {"id": 99}}])
+    monkeypatch.setattr(srv, "update_observation", lambda *_args: pytest.fail("immutable update"))
+    monkeypatch.setattr(srv, "_audit", lambda *args: audits.append(args))
+    record = {"id": 7, "metadata": metadata.copy()}
+    assert srv._flag_consolidation_conflicts(record, "created", "decision") == [99]
+    assert record["metadata"] == metadata
+    assert audits == [("consolidation_conflict", "observation", 7, {"conflicts": [99]})]
 
 
 def test_non_protected_type_skips_check(monkeypatch):
