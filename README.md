@@ -72,6 +72,12 @@ erinys search "auth cookie security" --project demo
 
 Retrieval runs in ~7–10 ms against a single local SQLite file, with zero LLM calls.
 
+## New in v0.9.0 — MCP permissions and SQLite compatibility
+
+Use `ERINYS_CAPABILITIES=read` for project reads, or `read,global_read` to include global records. Unset allows all operations. An empty value denies all operations. Restart the server after changing these settings. Tool arguments can narrow server project and scope limits, never expand them.
+
+If Python lacks SQLite extension loading, ERINYS can use a compatible installed `pysqlite3`. No database migration is required.
+
 ## New in v0.8.0 — conversation memory and corrections
 
 Read a Codex event without treating assistant output or host notices as user instructions. Separate one-off Japanese reply requests from standing preferences and validate named time zones.

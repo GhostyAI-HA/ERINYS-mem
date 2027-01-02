@@ -19,6 +19,9 @@ from typing import Any, Callable, Mapping
 from fastmcp import FastMCP
 from pydantic import ValidationError
 
+from .access import (
+    AccessDeniedError, Capability, RequestContext, authorize_project, authorize_record,
+)
 from .backfill import BackfillError, BackfillService
 from .backfill_contracts import (
     BackfillMode,
@@ -128,12 +131,19 @@ def _map_integrity_error(exc: sqlite3.IntegrityError) -> dict[str, Any]:
     return _error("DB_ERROR", message)
 
 
-def _envelope(action: Callable[[], Any]) -> dict[str, Any]:
+def _envelope(
+    capability: Capability, action: Callable[[], Any], *, whole_db: bool = False,
+) -> dict[str, Any]:
     try:
+        context = _request_context()
+        if capability not in context.capabilities:
+            raise AccessDeniedError(f"capability denied: {capability.value}")
+        if whole_db:
+            _authorize_database(context, capability)
         return _ok(action())
     except BackfillError as exc:
         return _error(exc.code, str(exc))
-    except PolicyDeniedError as exc:
+    except (PolicyDeniedError, AccessDeniedError) as exc:
         return _error("POLICY_DENIED", str(exc))
     except LookupError as exc:
         return _error("NOT_FOUND", str(exc))
@@ -225,18 +235,82 @@ def _parse_env_list(name: str) -> list[str] | None:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def _intersect(server: list[str] | None, requested: list[str] | None) -> list[str] | None:
+    if server is None:
+        return requested
+    if requested is None:
+        return server
+    return [item for item in requested if item in server]
+
+
 def _resolve_allowed_projects(explicit: list[str] | None) -> list[str] | None:
-    """Explicit arg wins; else env ERINYS_ALLOWED_PROJECTS; else None."""
-    if explicit is not None:
-        return explicit
-    return _parse_env_list("ERINYS_ALLOWED_PROJECTS")
+    fixed = None if "*" in _CONFIG.allowed_projects else list(_CONFIG.allowed_projects)
+    current = _parse_env_list("ERINYS_ALLOWED_PROJECTS")
+    if current and "*" in current:
+        current = None
+    return _intersect(_intersect(fixed, current), explicit)
 
 
 def _resolve_allowed_scopes(explicit: list[str] | None) -> list[str] | None:
-    """Explicit arg wins; else env ERINYS_ALLOWED_SCOPES; else None."""
-    if explicit is not None:
-        return explicit
-    return _parse_env_list("ERINYS_ALLOWED_SCOPES")
+    fixed = None if set(_CONFIG.allowed_scopes) == VALID_SCOPES else list(_CONFIG.allowed_scopes)
+    return _intersect(_intersect(fixed, _parse_env_list("ERINYS_ALLOWED_SCOPES")), explicit)
+
+
+def _write_view(record: dict[str, Any]) -> dict[str, Any]:
+    # 書き込み権限だけでは既存の本文やメタデータを返さない。
+    if _visible(record):
+        return record
+    return {"id": record["id"]}
+
+
+def _request_context() -> RequestContext:
+    context = RequestContext.from_config(_CONFIG)
+    projects = _resolve_allowed_projects(None)
+    scopes = _resolve_allowed_scopes(None)
+    return context.model_copy(update={
+        "allowed_projects": frozenset(["*"] if projects is None else projects),
+        "allowed_scopes": frozenset(VALID_SCOPES if scopes is None else scopes),
+    })
+
+
+def _authorize_database(context: RequestContext, capability: Capability) -> None:
+    # 全件を扱う処理は一部の案件やスコープに制限された状態では実行しない。
+    if "*" not in context.allowed_projects or context.allowed_scopes != VALID_SCOPES:
+        raise AccessDeniedError("operation requires unrestricted projects and scopes")
+    authorize_project(context, None, "global", capability)
+
+
+def _authorize_row(record: Mapping[str, object], capability: Capability) -> None:
+    context = _request_context()
+    if record.get("scope") == "project" and record.get("project") is None:
+        # 従来の案件未指定レコードには全案件とグローバル権限が必要。
+        if "*" not in context.allowed_projects or "project" not in context.allowed_scopes:
+            raise AccessDeniedError("project required by server policy")
+        authorize_project(context, None, "global", capability)
+        return
+    authorize_record(context, record, capability)
+
+
+def _visible(record: Mapping[str, object], capability: Capability = Capability.READ) -> bool:
+    try:
+        _authorize_row(record, capability)
+    except AccessDeniedError:
+        return False
+    return True
+
+
+def _checked_record(obs_id: int, capability: Capability) -> dict[str, Any]:
+    record = _fetch_observation(obs_id)
+    _authorize_row(record, capability)
+    return record
+
+
+def _authorize_session(session_id: str | None) -> None:
+    if session_id is None:
+        return
+    row = _db().execute("SELECT project FROM sessions WHERE id = ?", [session_id]).fetchone()
+    if row is not None:
+        _authorize_row({"project": row["project"], "scope": "project"}, Capability.WRITE)
 
 
 def _redact_text(text: str) -> str:
@@ -637,7 +711,8 @@ def _recent_observations(
             """,
             [project, fetch_limit],
         ).fetchall()
-    records = filter_for_use([_normalize_observation(row) for row in rows], intended_use)[:normalized_limit]
+    eligible = [record for row in rows if _visible(record := _normalize_observation(row))]
+    records = filter_for_use(eligible, intended_use)[:normalized_limit]
     for record in records:
         record["effective_strength"] = current_strength(
             float(record["base_strength"]),
@@ -658,7 +733,7 @@ def _screen_session(session: dict[str, Any], intended_use: str) -> dict[str, Any
         session["summary_activation"] = screened["activation"]
     observations = session.get("observations")
     if isinstance(observations, list):
-        session["observations"] = screen_observations(observations, intended_use)
+        session["observations"] = screen_observations([row for row in observations if _visible(row)], intended_use)
     return session
 
 
@@ -701,7 +776,7 @@ def _save_prompt_record(content: str, project: str | None, session_id: str | Non
 def _related_wikilinks(obs_id: int) -> str:
     rows = _db().execute(
         """
-        SELECT o.title
+        SELECT o.title, o.project, o.scope
         FROM edges e
         JOIN observations o ON o.id = e.target_id
         WHERE e.source_id = ?
@@ -709,7 +784,7 @@ def _related_wikilinks(obs_id: int) -> str:
         """,
         [obs_id],
     ).fetchall()
-    return " ".join(f"[[{row['title']}]]" for row in rows)
+    return " ".join(f"[[{row['title']}]]" for row in rows if _visible(dict(row), Capability.EXPORT))
 
 
 def _render_markdown_export(project: str | None = None) -> str:
@@ -723,6 +798,8 @@ def _render_markdown_export(project: str | None = None) -> str:
     sections: list[str] = []
     for row in rows:
         record = _normalize_observation(row)
+        if not _visible(record, Capability.EXPORT):
+            continue
         lines = [
             f"## {record['title']}",
             f"- ID: {record['id']}",
@@ -865,7 +942,7 @@ def _flag_consolidation_conflicts(record: dict[str, Any], status: str, obs_type:
         return []
     try:
         hits = conflict_check(_db(), int(record["id"]), limit=3)
-        ids = [int(hit["observation"]["id"]) for hit in hits]
+        ids = [int(hit["observation"]["id"]) for hit in hits if _visible(hit["observation"])]
         if ids:
             metadata = record.get("metadata") or {}
             safety = metadata.get("memory_safety")
@@ -903,8 +980,7 @@ def erinys_save(
     env ERINYS_PRINCIPAL → "unknown"。VMG provenance に記録される。
 
     P0-7 (opt-in): allowed_projects / allowed_scopes は書き込み許可の access
-    gate。明示引数 > env(ERINYS_ALLOWED_PROJECTS / ERINYS_ALLOWED_SCOPES)>
-    無効(None)。どれも設定されなければ従来どおり無条件に保存する。許可外の
+    gate。引数はサーバー側の許可範囲をさらに絞り込む。どれも設定されなければ従来どおり無条件に保存する。許可外の
     project/scope への書き込みは POLICY_DENIED で拒否する。
     """
 
@@ -923,6 +999,8 @@ def erinys_save(
             )
             if not ok:
                 raise PolicyDeniedError(f"write blocked by memory policy: {reason}")
+        _authorize_row(payload, Capability.WRITE)
+        _authorize_session(session_id)
         record, status = _persist_observation(payload)
         _audit("save", "observation", int(record["id"]), {"status": status, "topic_key": topic_key})
         conflicts_with = _flag_consolidation_conflicts(record, status, type)
@@ -937,12 +1015,12 @@ def erinys_save(
         return {
             "id": record["id"],
             "status": status,
-            "observation": record,
+            "observation": _write_view(record),
             "auto_distilled": [{"id": d["id"], "level": d.get("distillation_level")} for d in auto_distilled],
             "conflicts_with": conflicts_with,
         }
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -951,10 +1029,10 @@ def erinys_get(
     intended_use: str = "context",
 ) -> dict:
     """Get a single observation by ID (full content, untruncated)."""
-    return _envelope(
+    return _envelope(Capability.READ,
         lambda: {
             "observation": screen_observation(
-                _fetch_observation(id), intended_use,
+                _checked_record(id, Capability.READ), intended_use,
             )
         }
     )
@@ -992,7 +1070,7 @@ def erinys_lineage(
 
     def action() -> dict[str, Any]:
         # root が存在しなければ NOT_FOUND(欠落を健全扱いしない)。親欠落のみ許容。
-        root = _fetch_observation(int(id))
+        root = _checked_record(int(id), Capability.READ)
         cap = max(1, min(int(max_depth), 100))  # 暴走防止に上限
         chain: list[dict[str, Any]] = []
         seen: set[int] = set()
@@ -1009,7 +1087,7 @@ def erinys_lineage(
                     continue
                 seen.add(oid)
                 try:
-                    node = _lineage_node(_fetch_observation(oid))
+                    node = _lineage_node(_checked_record(oid, Capability.READ))
                 except LookupError:
                     chain.append({"id": oid, "missing": True})
                     continue
@@ -1020,7 +1098,7 @@ def erinys_lineage(
             depth += 1
         return {"id": int(id), "lineage": chain, "depth_reached": depth}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action)
 
 
 @mcp.tool
@@ -1036,7 +1114,7 @@ def erinys_update(
     """Update an existing observation. Only provided fields are changed."""
 
     def action() -> dict[str, Any]:
-        current = _fetch_observation(id)
+        current = _checked_record(id, Capability.WRITE)
         fields: dict[str, object] = {}
         if title is not None:
             _validate_title(title)
@@ -1063,12 +1141,15 @@ def erinys_update(
                     if key in old_meta:
                         merged[key] = old_meta[key]
             fields["metadata"] = merged
+        _authorize_row({**current, **fields}, Capability.WRITE)
+        if any(fields.get(k, current.get(k)) != current.get(k) for k in ("scope", "project")):
+            _authorize_row(current, Capability.READ)
         update_observation(_db(), id, fields)
         record = _fetch_observation(id)
         _audit("update", "observation", id, {"fields": sorted(fields)})
-        return {"id": id, "observation": record}
+        return {"id": id, "observation": _write_view(record)}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1078,13 +1159,13 @@ def erinys_delete(
     """Delete an observation and cascade dependent rows via FK rules."""
 
     def action() -> dict[str, Any]:
-        _fetch_observation(id)
+        _checked_record(id, Capability.DELETE)
         cascaded = _count_cascade_targets(id)
         delete_observation_with_embedding(_db(), id)
         _audit("delete", "observation", id, cascaded)
         return {"id": id, "deleted": True, "cascaded": cascaded}
 
-    return _envelope(action)
+    return _envelope(Capability.DELETE, action)
 
 
 def _membership_test(obs_ids: list[int]) -> dict[str, int]:
@@ -1191,8 +1272,10 @@ def erinys_forget(
     """
 
     def action() -> dict[str, Any]:
-        _fetch_observation(id)  # 不在は NOT_FOUND（存在しない記憶を forget しない）
+        _checked_record(id, Capability.DELETE)  # 不在は NOT_FOUND（存在しない記憶を forget しない）
         closure = _forget_closure(id)
+        for obs_id in closure:
+            _checked_record(obs_id, Capability.DELETE)
         if dry_run:
             return {"id": id, "dry_run": True, "closure": closure,
                     "closure_size": len(closure), "present": _membership_test(closure)}
@@ -1210,7 +1293,7 @@ def erinys_forget(
             },
         }
 
-    return _envelope(action)
+    return _envelope(Capability.DELETE, action)
 
 
 @mcp.tool
@@ -1229,9 +1312,7 @@ def erinys_search(
     """RRF hybrid search (FTS5 keyword + vector similarity).
 
     P0-7 (opt-in): allowed_projects / allowed_scopes は取得許可の access gate。
-    明示引数 > env(ERINYS_ALLOWED_PROJECTS / ERINYS_ALLOWED_SCOPES)> 無効
-    (None)。設定時は、許可外の project/scope の行を結果から除外する(global
-    scope は常に可視)。どれも設定されなければ従来どおり全件返す。
+    引数ではサーバー側の制限を緩められない。許可外の行は結果から除外する。どれも設定されなければ従来どおり全件返す。
     """
 
     def action() -> dict[str, Any]:
@@ -1247,6 +1328,7 @@ def erinys_search(
                 allowed_projects=eff_projects,
                 allowed_scopes=eff_scopes,
             )
+        results = [row for row in results if _visible(row)]
         _record_claim_shadow(query, project, results, intended_use)
         if _CONFIG.experience_boost_enabled and results:
             results = apply_experience_boost(
@@ -1262,7 +1344,7 @@ def erinys_search(
             "answerability": assess_answerability(query, results),
         }
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action)
 
 
 @mcp.tool
@@ -1274,11 +1356,13 @@ def erinys_save_prompt(
     """Save a user prompt to track intent and goals."""
 
     def action() -> dict[str, Any]:
+        _authorize_row({"project": project, "scope": "project"}, Capability.WRITE)
+        _authorize_session(session_id)
         prompt = _save_prompt_record(content, project, session_id)
         _audit("save_prompt", "prompt", int(prompt["id"]), {"project": project, "session_id": session_id})
         return {"prompt": prompt}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1290,11 +1374,13 @@ def erinys_session_start(
     """Start a new session."""
 
     def action() -> dict[str, Any]:
+        _authorize_session(id)
+        authorize_project(_request_context(), project, "project", Capability.WRITE)
         session = start_session(_db(), id, project, directory)
         _audit("session_start", "session", None, {"id": id, "project": project})
         return {"session": session}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1305,11 +1391,12 @@ def erinys_session_end(
     """End a session with optional summary."""
 
     def action() -> dict[str, Any]:
+        _authorize_session(id)
         session = end_session(_db(), id, _redact_text(summary) if summary else None)
         _audit("session_end", "session", None, {"id": id})
         return {"session": session}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1322,11 +1409,13 @@ def erinys_session_summary(
 
     def action() -> dict[str, Any]:
         _validate_content(content)
+        _authorize_session(session_id)
+        authorize_project(_request_context(), project, "project", Capability.WRITE)
         summary = save_session_summary(_db(), _redact_text(content), project, session_id)
         _audit("session_summary", "observation", int(summary["id"]), {"project": project, "session_id": session_id})
         return {"summary": _normalize_observation(summary)}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1345,7 +1434,7 @@ def erinys_recall(
         })
         return {"observations": observations}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action)
 
 
 @mcp.tool
@@ -1357,13 +1446,14 @@ def erinys_context(
     """Get recent session context for a project."""
 
     def action() -> dict[str, Any]:
+        authorize_project(_request_context(), project, "project", Capability.READ)
         sessions = get_recent_sessions(_db(), project, _validate_limit(limit))
         sessions = _screen_session_observations(sessions, intended_use)
         observations = _recent_observations(project, min(limit, 10), intended_use)
         _audit("context", "session", None, {"project": project, "session_count": len(sessions)})
         return {"project": project, "sessions": sessions, "observations": observations}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action)
 
 
 @mcp.tool
@@ -1380,7 +1470,7 @@ def erinys_export(
         _audit("export", "observation", None, {"project": project, "format": format})
         return {"format": format, "content": payload}
 
-    return _envelope(action)
+    return _envelope(Capability.EXPORT, action)
 
 
 @mcp.tool
@@ -1394,7 +1484,7 @@ def erinys_backup(
         _audit("backup", "observation", None, {"path": backup["path"]})
         return backup
 
-    return _envelope(action)
+    return _envelope(Capability.EXPORT, action, whole_db=True)
 
 
 @mcp.tool
@@ -1439,7 +1529,7 @@ def erinys_stats(
         _audit("stats", "observation", None, {"project": project})
         return stats
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action, whole_db=True)
 
 
 @mcp.tool
@@ -1453,11 +1543,13 @@ def erinys_link(
 
     def action() -> dict[str, Any]:
         _validate_relation(relation)
+        _checked_record(source_id, Capability.WRITE)
+        _checked_record(target_id, Capability.WRITE)
         edge = create_edge(_db(), source_id, target_id, relation, weight)
         _audit("link", "edge", int(edge["id"]), {"relation": relation})
         return {"edge": edge}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1476,7 +1568,7 @@ def erinys_traverse(
         _audit("traverse", "observation", start_id, {"max_depth": max_depth})
         return graph
 
-    return _envelope(action)
+    return _envelope(Capability.TRAVERSE, action, whole_db=True)
 
 
 @mcp.tool
@@ -1488,7 +1580,7 @@ def erinys_backfill(
     repair_temporal_projection: bool = False,
 ) -> dict:
     """Plan or apply bounded historical records with event-ledger idempotency."""
-    return _envelope(lambda: _run_mcp_backfill(
+    return _envelope(Capability.BACKFILL, lambda: _run_mcp_backfill(
         run_key, items, mode, expected_plan_digest,
         repair_temporal_projection,
     ))
@@ -1501,6 +1593,8 @@ def _run_mcp_backfill(
     request = _backfill_request(
         run_key, items, mode, expected_plan_digest, repair,
     )
+    for item in request.items:
+        authorize_project(_request_context(), item.project, item.scope, Capability.BACKFILL)
     service = _backfill_service()
     return (
         service.apply(request)
@@ -1548,7 +1642,7 @@ def erinys_prune(
     dry_run: bool = True,
 ) -> dict:
     """Prune decayed observations below threshold."""
-    return _envelope(lambda: _prune(threshold, dry_run))
+    return _envelope(Capability.DELETE, lambda: _prune(threshold, dry_run), whole_db=True)
 
 
 def _prune(threshold: float, dry_run: bool) -> dict[str, object]:
@@ -1618,6 +1712,8 @@ def erinys_batch_save(
                 derived_via="batch_save",
                 source_class=item.get("source_class"),
             )
+            _authorize_row(payload, Capability.WRITE)
+            _authorize_session(item.get("session_id"))
             payloads.append(payload)
             contents.append(str(payload["content"]))
         embeddings = _embedding().embed_batch(contents)
@@ -1628,9 +1724,9 @@ def erinys_batch_save(
             created.append(record)
         edges = _auto_link(created, embeddings) if auto_link else []
         _audit("batch_save", "observation", None, {"count": len(created), "auto_link": auto_link, "edges": len(edges)})
-        return {"observations": created, "edges": edges}
+        return {"observations": [_write_view(row) for row in created], "edges": edges}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1640,7 +1736,7 @@ def erinys_reinforce(
     """Reinforce an observation by updating access_count and last_accessed."""
 
     def action() -> dict[str, Any]:
-        record = _fetch_observation(observation_id)
+        record = _checked_record(observation_id, Capability.WRITE)
         update_observation(
             _db(),
             observation_id,
@@ -1657,9 +1753,9 @@ def erinys_reinforce(
             int(updated["access_count"]),
         )
         _audit("reinforce", "observation", observation_id, {"access_count": updated["access_count"]})
-        return {"observation": updated}
+        return {"observation": _write_view(updated)}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1677,13 +1773,16 @@ def erinys_use(
     """
 
     def action() -> dict[str, Any]:
+        for obs_id in observation_ids:
+            _checked_record(obs_id, Capability.WRITE)
+        _authorize_session(session_id)
         result = record_uses(_db(), observation_ids, task_key, usage, session_id, _now())
         _audit("use", "task", None, {
             "task_key": result["task_key"], "recorded": result["recorded"],
         })
         return result
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1711,7 +1810,7 @@ def erinys_outcome(
         })
         return result
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action, whole_db=True)
 
 
 def _experience_entries(
@@ -1759,7 +1858,7 @@ def erinys_experience(
         entries, summary = _experience_entries(tier, project, max(1, int(limit)))
         return {"tier": tier, "project": project, "summary": summary, "memories": entries}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action, whole_db=True)
 
 
 @mcp.tool
@@ -1771,17 +1870,17 @@ def erinys_conflict_check(
     def action() -> dict[str, Any]:
         projects = _resolve_allowed_projects(None)
         scopes = _resolve_allowed_scopes(None)
-        source = _fetch_observation(observation_id)
+        source = _checked_record(observation_id, Capability.READ)
         if not retrieve_policy([source], allowed_projects=projects, allowed_scopes=scopes):
             raise PolicyDeniedError("conflict source outside the configured policy")
         conflicts = [
             hit for hit in conflict_check(_db(), observation_id)
-            if retrieve_policy([hit["observation"]], allowed_projects=projects, allowed_scopes=scopes)
+            if _visible(hit["observation"])
         ]
         _audit("conflict_check", "observation", observation_id, {"count": len(conflicts)})
         return {"observation_id": observation_id, "conflicts": conflicts}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action)
 
 
 @mcp.tool
@@ -1794,11 +1893,12 @@ def erinys_supersede(
 
     def action() -> dict[str, Any]:
         _validate_content(new_content)
+        _checked_record(old_id, Capability.WRITE)
         result = supersede_observation(_db(), old_id, _redact_text(new_content), reason)
         _audit("supersede", "observation", old_id, {"new_id": result["new"]["id"], "reason": reason})
         return result
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1813,7 +1913,7 @@ def erinys_timeline(
         _audit("timeline", "observation", None, {"query": query, "as_of": as_of, "count": len(results)})
         return {"query": query, "as_of": as_of or _now().isoformat(), "results": results}
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action, whole_db=True)
 
 
 @mcp.tool
@@ -1824,6 +1924,8 @@ def erinys_collide(
     """Manually collide two observations to generate insight."""
 
     def action() -> dict[str, Any]:
+        _checked_record(obs_a_id, Capability.WRITE)
+        _checked_record(obs_b_id, Capability.WRITE)
         existing = get_collision(_db(), obs_a_id, obs_b_id)
         if existing is not None:
             return {"created": False, "collision": existing}
@@ -1836,7 +1938,7 @@ def erinys_collide(
         _audit("collide", "observation", None, {"source_a": obs_a_id, "source_b": obs_b_id})
         return {"created": True, "collision": collision}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1850,7 +1952,7 @@ def erinys_dream(
         _audit("dream", "observation", None, {"count": len(collisions)})
         return {"collisions": collisions}
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action, whole_db=True)
 
 
 @mcp.tool
@@ -1863,11 +1965,12 @@ def erinys_distill(
     def action() -> dict[str, Any]:
         if level not in VALID_DISTILLATION_LEVELS:
             raise ValueError(f"invalid distillation level: {level}")
+        _checked_record(observation_id, Capability.WRITE)
         result = distill_observation(_db(), observation_id, level)
         _audit("distill", "observation", observation_id, {"level": level, "count": len(result['created'])})
         return result
 
-    return _envelope(action)
+    return _envelope(Capability.WRITE, action)
 
 
 @mcp.tool
@@ -1881,7 +1984,7 @@ def erinys_eval(
         _audit("eval", "observation", None, {"project": project, "score": metrics["score"]})
         return metrics
 
-    return _envelope(action)
+    return _envelope(Capability.READ, action, whole_db=True)
 
 
 def main() -> None:

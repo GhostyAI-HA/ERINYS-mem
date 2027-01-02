@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.9.0] — 2027-01-02
+
+- Enforce server-side operation capabilities across MCP tools. Set `ERINYS_CAPABILITIES` to a comma-separated subset of `read,write,delete,export,traverse,backfill,global_read,global_write`. Unset allows all operations and an empty value grants none. Global records additionally require the corresponding global permission.
+- Tool arguments can narrow the projects and scopes allowed by the server. Operations that require the entire database (including backup and traversal) are denied under restricted projects or scopes.
+- Keep same-session name corrections distinct from similar names and ignore ambiguous replacements. Use one SQLite driver for receipt queries and vector loading.
+
 ## [0.8.0] — 2026-12-29
 
 - Extract user-authored text from Codex and Claude conversation records with `erinys_memory.conversation.extract_turn`. The caller supplies each event. No transcript scanning or automatic writes.

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Mapping
 
 from . import cjk_index
-from ._sqlite import sqlite3
+from ._sqlite import load_sqlite_vec as _load_sqlite_vec, sqlite3
 from .config import ErinysConfig
 from .embedding import EMBEDDING_MODEL, EmbeddingEngine, serialize_f32
 
@@ -123,37 +123,6 @@ def _convert_datetime(value: bytes) -> datetime:
 def _register_datetime_codec() -> None:
     sqlite3.register_adapter(datetime, _adapt_datetime)
     sqlite3.register_converter("DATETIME", _convert_datetime)
-
-
-def _load_sqlite_vec(db: sqlite3.Connection) -> None:
-    import sqlite_vec
-
-    if not hasattr(db, "enable_load_extension"):
-        raise RuntimeError(
-            "This Python cannot load SQLite extensions, so sqlite-vec (ERINYS's "
-            "vector index) is unavailable. Your interpreter was built without "
-            "--enable-loadable-sqlite-extensions (common on macOS system Python "
-            "and pyenv builds). Fix by either:\n"
-            "  • using a Python that supports it — python.org, Homebrew, and "
-            "conda builds all do; or\n"
-            "  • installing a compatible pysqlite3 so ERINYS can fall back to it "
-            "(e.g. `pip install pysqlite3-binary` where wheels exist for your "
-            "platform).\n"
-            "See docs/LIMITATIONS.md → 'Python requirements' for details."
-        )
-    db.enable_load_extension(True)
-    try:
-        load = getattr(sqlite_vec, "load", None)
-        if callable(load):
-            load(db)
-            return
-        loadable_path = getattr(sqlite_vec, "loadable_path", None)
-        if callable(loadable_path):
-            db.load_extension(loadable_path())
-            return
-        raise RuntimeError("sqlite_vec loader not available")
-    finally:
-        db.enable_load_extension(False)
 
 
 def _resolve_db_path(db_path: str) -> str:

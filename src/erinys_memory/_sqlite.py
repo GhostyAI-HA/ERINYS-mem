@@ -33,7 +33,7 @@ def _select_sqlite3():
             capable = hasattr(probe, "enable_load_extension")
         finally:
             probe.close()
-    except Exception:
+    except _stdlib_sqlite3.Error:
         capable = False
     if capable:
         return _stdlib_sqlite3
@@ -47,4 +47,28 @@ def _select_sqlite3():
 
 sqlite3 = _select_sqlite3()
 
-__all__ = ["sqlite3"]
+def load_sqlite_vec(db: sqlite3.Connection) -> None:
+    import sqlite_vec  # type: ignore[import-untyped]
+
+    if not hasattr(db, "enable_load_extension"):
+        raise RuntimeError(
+            "SQLite extensions unavailable. Use an extension-enabled Python "
+            "or install a compatible pysqlite3 build for sqlite-vec."
+        )
+    db.enable_load_extension(True)
+    try:
+        _call_sqlite_vec_loader(db, sqlite_vec)
+    finally:
+        db.enable_load_extension(False)
+
+
+def _call_sqlite_vec_loader(db: sqlite3.Connection, module: object) -> None:
+    load = getattr(module, "load", None)
+    if callable(load):
+        load(db)
+        return
+    loadable_path = getattr(module, "loadable_path", None)
+    if callable(loadable_path):
+        db.load_extension(loadable_path())
+        return
+    raise RuntimeError("sqlite_vec loader not available")

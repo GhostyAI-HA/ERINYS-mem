@@ -1,7 +1,7 @@
 """保存済みの会話から、検索時だけ同じ案件の訂正を反映する。"""
 import json
 import re
-import sqlite3
+from ._sqlite import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from .preference_extract import direct_statement, extract_preferences, human_input
@@ -59,21 +59,38 @@ def _created(value):
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
 
 
+def name_query(query: str):
+    if _LENGTH_QUERY.search(query):
+        return None
+    flags = re.I | re.ASCII
+    pair = r"(?<![a-z0-9_-])([a-z][a-z0-9-]{3,})\s+([a-z][a-z0-9-]+)(?![a-z0-9_-])"
+    return re.search(pair, query, flags) or re.fullmatch(r"([a-z][a-z0-9-]{3,})", query.strip(), flags)
+
+
+def _contains_name(text, first, second=None):
+    # 日本語の助詞を許し、英数字やハイフンが続く別名は除く。
+    tail = re.escape(second) if second else r"[a-z][a-z0-9-]+"
+    phrase = rf"(?<![a-z0-9_-]){re.escape(first)}\s+{tail}(?![a-z0-9_-])"
+    return re.search(phrase, text, re.I | re.ASCII)
+
+
 def _replacement(old, later, query):
     original = _context(old["content"])
     if not original:
         return None
+    name = name_query(query)
     previous = original
     result = None
     for row in later:
         user = _context(row["content"])
         if direct_statement(user) and not re.search(r"今回|今日だけ|一時的|この件だけ", user):
-            if match := _NAME.fullmatch(user):
-                name, choice = match.groups()
-                phrase = rf"\b{name}\s+{choice}\b"
-                if (name.lower() in query.lower()
-                        and re.search(rf"\b{name}\s+[a-z]", old["content"], re.I)
-                        and not re.search(phrase, old["content"], re.I)):
+            if name:
+                match = _NAME.fullmatch(user)
+                if match and match[1].lower() == name[1].lower():
+                    if _contains_name(old["content"], *match.groups()):
+                        return None
+                    if result and _context(result["content"]) != user:
+                        return None
                     result = row
             elif _LONG.search(user) and _topics(user) & _topics(original):
                 result = None
@@ -88,10 +105,15 @@ def _replacement(old, later, query):
 
 def resolve_receipts(db: sqlite3.Connection, ranked, query: str, clauses, params):
     """同じ可視条件で後続を一括取得。別案件、過去の検索、曖昧な訂正には適用しない。"""
+    name = name_query(query)
     targets = {}
+    topics = _topics(query)
     for row in ranked:
         key = _session(row)
-        if key and _topics(query) & _topics(row["content"]):
+        if not key:
+            continue
+        matches = _contains_name(row["content"], *name.groups()) if name else topics & _topics(row["content"])
+        if matches:
             targets[row["id"]] = key
     if not targets:
         return {}
@@ -99,10 +121,14 @@ def resolve_receipts(db: sqlite3.Connection, ranked, query: str, clauses, params
     slots = ",".join("?" for _ in sessions)
     where = " AND ".join(["o.id > ?", "o.id <= ?",
                           f"CASE WHEN json_valid(o.metadata) THEN json_extract(o.metadata,'$.session_id') END IN ({slots})", *clauses])
-    records = db.execute(f"SELECT o.* FROM observations o WHERE {where} ORDER BY o.id LIMIT 2000",
+    records = db.execute(f"SELECT o.* FROM observations o WHERE {where} ORDER BY o.id LIMIT 2001",
                          [min(targets), max(targets) + 2000, *sessions, *params])
     groups = {}
-    for record in records:
+    for index, record in enumerate(records):
+        if index == 2000:
+            if name:
+                return {}
+            break
         row = dict(record)
         if key := _session(row):
             groups.setdefault(key, []).append(row)
@@ -116,4 +142,6 @@ def resolve_receipts(db: sqlite3.Connection, ranked, query: str, clauses, params
                  _created(r["created_at"]) - start <= timedelta(hours=4))
         if new := _replacement(old, later, query):
             changes[old["id"]] = new
+    if name and len({row["id"] for row in changes.values()}) > 1:
+        return {}
     return changes

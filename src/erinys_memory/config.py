@@ -71,6 +71,17 @@ class ErinysConfig:
     # 実績 (experience ledger) で検索順位を動かす。既定は切。台帳への記録は常に有効。
     experience_boost_enabled: bool = os.environ.get("ERINYS_EXPERIENCE_BOOST", "0") == "1"
 
+    authenticated_principal: str = field(default_factory=lambda: os.getenv("ERINYS_PRINCIPAL", "local-owner"))
+    allowed_projects: tuple[str, ...] = field(default_factory=lambda: _parse_csv(
+        os.getenv("ERINYS_ALLOWED_PROJECTS", "*")
+    ))
+    allowed_scopes: tuple[str, ...] = field(default_factory=lambda: _parse_csv(
+        os.getenv("ERINYS_ALLOWED_SCOPES", "project,personal,global")
+    ))
+    access_capabilities: tuple[str, ...] = field(default_factory=lambda: _parse_csv(
+        os.getenv("ERINYS_CAPABILITIES", "*")
+    ))
+
     def __post_init__(self) -> None:
         if self.distill_timeout <= 0:
             self.distill_timeout = 20
